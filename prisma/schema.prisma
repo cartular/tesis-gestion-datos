@@ -1,0 +1,91 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Company {
+  id          String   @id @default(uuid())
+  name        String
+  industry    String?
+  contactName String?
+  email       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  cases       Case[]
+}
+
+model Case {
+  id          String    @id @default(uuid())
+  title       String
+  description String?
+  status      String    @default("IN_PROGRESS") // IN_PROGRESS, COMPLETED
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id])
+  frameworkId String
+  framework   Framework @relation(fields: [frameworkId], references: [id])
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  responses   AssessmentResponse[]
+  results     AssessmentResult[]
+}
+
+model Framework {
+  id          String      @id @default(uuid())
+  name        String      // e.g., "DAMA-DMBOK"
+  version     String?
+  description String?
+  dimensions  Dimension[]
+  cases       Case[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+model Dimension {
+  id          String      @id @default(uuid())
+  name        String      // e.g., "Data Quality", "Data Governance"
+  description String?
+  weight      Float       @default(1.0)
+  frameworkId String
+  framework   Framework   @relation(fields: [frameworkId], references: [id])
+  questions   Question[]
+  results     AssessmentResult[]
+}
+
+model Question {
+  id          String      @id @default(uuid())
+  text        String
+  dimensionId String
+  dimension   Dimension   @relation(fields: [dimensionId], references: [id])
+  responses   AssessmentResponse[]
+  order       Int         @default(0)
+}
+
+model AssessmentResponse {
+  id          String    @id @default(uuid())
+  score       Int       // 1 to 5 (Maturity level)
+  evidence    String?   // User notes/evidence
+  questionId  String
+  question    Question  @relation(fields: [questionId], references: [id])
+  caseId      String
+  case        Case      @relation(fields: [caseId], references: [id])
+  createdAt   DateTime  @default(now())
+}
+
+model AssessmentResult {
+  id          String    @id @default(uuid())
+  score       Float     // Calculated average score for this dimension
+  targetScore Float     @default(5.0) // Goal score
+  gap         Float     // targetScore - score
+  dimensionId String
+  dimension   Dimension @relation(fields: [dimensionId], references: [id])
+  caseId      String
+  case        Case      @relation(fields: [caseId], references: [id])
+  createdAt   DateTime  @default(now())
+}
