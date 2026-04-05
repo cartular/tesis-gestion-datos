@@ -1,0 +1,194 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Company {
+  id                  String   @id @default(uuid())
+  name                String
+  industry            String?
+  size                String?
+  employees           Int?
+  digitalMaturity     String?
+  mainSystems         String?
+  regulatoryLevel     String?
+  strategicObjectives String?
+  contactName         String?
+  email               String?
+  description         String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  cases               Case[]
+}
+
+model Case {
+  id                    String    @id @default(uuid())
+  title                 String
+  description           String?
+  status                String    @default("DRAFT")
+  globalScore           Float?
+  companyId             String
+  company               Company   @relation(fields: [companyId], references: [id])
+  responses             AssessmentResponse[]
+  results               AssessmentResult[]
+  gaps                  Gap[]
+  recommendations       Recommendation[]
+  roadmapItems          RoadmapItem[]
+  documents             Document[]
+  objectives            Objective[]
+  notes                 String?
+  aiRecommendation      String?
+  recommendedFrameworks String?
+  aiStatus              String    @default("PENDING")
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+}
+
+model Framework {
+  id             String              @id @default(uuid())
+  name           String
+  version        String?
+  category       String?
+  description    String?
+  complexity     String?
+  applicability  String?
+  strategicFocus String?
+  strengths      String?
+  weaknesses     String?
+  useCases       String?
+  prerequisites  String?
+  isActive       Boolean             @default(true)
+  weight         Float               @default(1.0)
+  affinities     FrameworkAffinity[]
+  recommendations Recommendation[]
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+}
+
+model Dimension {
+  id              String              @id @default(uuid())
+  name            String
+  description     String?
+  weight          Float               @default(1.0)
+  questions       Question[]
+  results         AssessmentResult[]
+  gaps            Gap[]
+  affinities      FrameworkAffinity[]
+  recommendations Recommendation[]
+}
+
+model FrameworkAffinity {
+  id          String    @id @default(uuid())
+  frameworkId String
+  framework   Framework @relation(fields: [frameworkId], references: [id])
+  dimensionId String
+  dimension   Dimension @relation(fields: [dimensionId], references: [id])
+  affinity    Float
+}
+
+model Question {
+  id          String               @id @default(uuid())
+  text        String
+  description String?
+  dimensionId String
+  dimension   Dimension            @relation(fields: [dimensionId], references: [id])
+  responses   AssessmentResponse[]
+  order       Int                  @default(0)
+  weight      Float                @default(1.0)
+}
+
+model AssessmentResponse {
+  id         String   @id @default(uuid())
+  score      Int
+  evidence   String?
+  questionId String
+  question   Question @relation(fields: [questionId], references: [id])
+  caseId     String
+  case       Case     @relation(fields: [caseId], references: [id])
+  createdAt  DateTime @default(now())
+}
+
+model AssessmentResult {
+  id            String    @id @default(uuid())
+  score         Float
+  targetScore   Float     @default(5.0)
+  gap           Float
+  maturityLevel String?
+  dimensionId   String
+  dimension     Dimension @relation(fields: [dimensionId], references: [id])
+  caseId        String
+  case          Case      @relation(fields: [caseId], references: [id])
+  createdAt     DateTime  @default(now())
+}
+
+model Gap {
+  id          String    @id @default(uuid())
+  title       String
+  description String?
+  severity    String
+  dimensionId String
+  dimension   Dimension @relation(fields: [dimensionId], references: [id])
+  caseId      String
+  case        Case      @relation(fields: [caseId], references: [id])
+  createdAt   DateTime  @default(now())
+}
+
+model Recommendation {
+  id          String     @id @default(uuid())
+  title       String
+  description String?
+  priority    String
+  effort      String
+  impact      String
+  term        String
+  frameworkId String?
+  framework   Framework? @relation(fields: [frameworkId], references: [id])
+  dimensionId String?
+  dimension   Dimension? @relation(fields: [dimensionId], references: [id])
+  caseId      String
+  case        Case       @relation(fields: [caseId], references: [id])
+  createdAt   DateTime   @default(now())
+}
+
+model RoadmapItem {
+  id             String   @id @default(uuid())
+  phase          String
+  title          String
+  description    String?
+  ownerRole      String?
+  timeframe      String?
+  dependency     String?
+  expectedResult String?
+  order          Int      @default(0)
+  caseId         String
+  case           Case     @relation(fields: [caseId], references: [id])
+  createdAt      DateTime @default(now())
+}
+
+model Document {
+  id            String   @id @default(uuid())
+  name          String
+  type          String   @default("PDF")
+  extractedText String?
+  summary       String?
+  caseId        String
+  case          Case     @relation(fields: [caseId], references: [id])
+  createdAt     DateTime @default(now())
+}
+
+model Objective {
+  id          String   @id @default(uuid())
+  description String
+  isCompleted Boolean  @default(false)
+  caseId      String
+  case        Case     @relation(fields: [caseId], references: [id])
+  createdAt   DateTime @default(now())
+}
