@@ -2,69 +2,50 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  :root {
-    --background: 210 40% 98%; /* Light blue-ish grey background */
-    --foreground: 222.2 47.4% 11.2%;
-
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 47.4% 11.2%;
- 
-    --popover: 0 0% 100%;
-    --popover-foreground: 222.2 47.4% 11.2%;
- 
-    --primary: 216 57% 49%; /* #3872C4 Blue from screenshot */
-    --primary-foreground: 210 40% 98%;
- 
-    --secondary: 210 20% 94%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
- 
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
- 
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
- 
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
-
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 216 57% 49%;
- 
-    --radius: 0.3rem;
-  }
- 
-  .dark {
-    /* Kept the dark theme variables just in case, but defaulting to light to match screenshot */
-    --background: 210 40% 98%; 
-    --foreground: 210 40% 98%;
-    /* ... keep the rest but note we are targeting the light theme */
-  }
+:root {
+  --sidebar-width: 260px;
 }
 
-@layer base {
-  * {
-    @apply border-border;
-  }
-  body {
-    @apply bg-background text-foreground;
-    font-family: system-ui, -apple-system, sans-serif;
-  }
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #CBD5E1 transparent;
 }
 
-/* Custom Scrollbar for inner components */
-::-webkit-scrollbar {
+*::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
-::-webkit-scrollbar-track {
+
+*::-webkit-scrollbar-track {
   background: transparent;
 }
-::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 10px;
+
+*::-webkit-scrollbar-thumb {
+  background-color: #CBD5E1;
+  border-radius: 3px;
 }
-::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+
+.gradient-primary {
+  background: linear-gradient(135deg, #1E3A5F 0%, #2563EB 100%);
+}
+
+.gradient-success {
+  background: linear-gradient(135deg, #064E3B 0%, #10B981 100%);
+}
+
+.gradient-warning {
+  background: linear-gradient(135deg, #78350F 0%, #F59E0B 100%);
+}
+
+.gradient-danger {
+  background: linear-gradient(135deg, #7F1D1D 0%, #EF4444 100%);
+}
+
+.card-hover {
+  transition: all 0.2s ease;
+}
+
+.card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
 }

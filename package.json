@@ -1,31 +1,38 @@
 {
-  "name": "vinotek",
+  "name": "tesis-gestion-datos",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "db:push": "prisma db push",
+    "db:push:reset": "prisma db push --force-reset",
+    "db:seed": "node seed.mjs",
+    "db:setup": "prisma db push && node seed.mjs"
   },
   "dependencies": {
-    "@prisma/client": "^5.22.0",
+    "@prisma/client": "5.22.0",
     "chart.js": "^4.5.1",
-    "lucide-react": "^1.7.0",
+    "lucide-react": "^0.383.0",
     "next": "13.5.7",
     "react": "^18",
     "react-chartjs-2": "^5.3.1",
     "react-dom": "^18"
   },
   "devDependencies": {
-    "@types/node": "^20.19.39",
+    "@types/node": "^20.0.0",
     "@types/react": "^18",
     "@types/react-dom": "^18",
     "autoprefixer": "^10",
     "eslint": "^8",
     "eslint-config-next": "13.5.7",
     "postcss": "^8",
-    "prisma": "^5.22.0",
+    "prisma": "5.22.0",
     "tailwindcss": "^3",
     "typescript": "^5"
   }

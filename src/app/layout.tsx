@@ -18,11 +18,11 @@ export default function RootLayout({
 }) {
   return (
     <html lang="es">
-      <body className={`${inter.className} flex h-screen overflow-hidden bg-slate-100 text-slate-800`}>
+      <body className={`${inter.className} flex h-screen overflow-hidden bg-slate-100`}>
         <Sidebar />
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
           <Topbar />
-          <main className="flex-1 overflow-x-hidden overflow-y-auto bg-slate-100 p-2 md:p-6">
+          <main className="flex-1 overflow-y-auto p-6">
             {children}
           </main>
         </div>
