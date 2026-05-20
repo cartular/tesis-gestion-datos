@@ -1,7 +1,7 @@
 import prisma from '@/lib/db';
 import { notFound } from 'next/navigation';
 import { submitAssessment } from '@/app/actions/assessment';
-import { ClipboardList, ArrowLeft, Save, CheckCircle } from 'lucide-react';
+import { ClipboardList, ArrowLeft, Save, CheckCircle, Info } from 'lucide-react';
 import Link from 'next/link';
 
 export default async function EvaluateCasePage({ params }: { params: { id: string } }) {
@@ -12,7 +12,7 @@ export default async function EvaluateCasePage({ params }: { params: { id: strin
 
   if (!caseData) return notFound();
 
-  // Load global dimensions and questions (not tied to a specific framework)
+  // Load global dimensions
   const dimensions = await prisma.dimension.findMany({
     include: { questions: { orderBy: { order: 'asc' } } },
     orderBy: { name: 'asc' }
@@ -81,8 +81,49 @@ export default async function EvaluateCasePage({ params }: { params: { id: strin
         </div>
       </div>
 
+      {/* Maturity Scale Reference */}
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+        <h3 className="text-sm font-bold text-slate-800 mb-3 flex items-center gap-2">
+          <Info className="w-4 h-4 text-blue-600" />
+          Escala de Madurez (Guía de Referencia)
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+          {[
+            { level: '1 - Inicial', desc: 'Prácticas ad hoc o inexistentes. Sin procesos formales, dependiente del esfuerzo heroico individual.' },
+            { level: '2 - Repetible', desc: 'Prácticas emergentes. Los procesos se repiten por costumbre, pero no están formalmente estandarizados.' },
+            { level: '3 - Definido', desc: 'Prácticas estandarizadas. Los procesos están formalmente definidos, documentados y comunicados.' },
+            { level: '4 - Gestionado', desc: 'Prácticas medidas. Se utilizan métricas y KPIs para monitorear y controlar el rendimiento de los procesos.' },
+            { level: '5 - Optimizado', desc: 'Prácticas en mejora continua. Procesos automatizados enfocados en la innovación y eficiencia proactiva.' }
+          ].map(lvl => (
+            <div key={lvl.level} className="bg-slate-50 p-3 rounded-lg border border-slate-100">
+              <div className="text-xs font-bold text-slate-800 mb-1">{lvl.level}</div>
+              <div className="text-[11px] text-slate-600 leading-snug">{lvl.desc}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* Form */}
       <form action={submitWithId} className="space-y-5">
+        
+        {/* Context Input for AI */}
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden p-6 mb-6">
+          <div className="flex items-start gap-3 mb-2">
+            <div className="w-8 h-8 rounded-lg bg-purple-100 text-purple-600 flex items-center justify-center">
+              <Info className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-slate-800">Contexto Corporativo para la IA (Opcional)</h2>
+              <p className="text-sm text-slate-500">Pega aquí extractos de políticas, leyes u organigramas. La IA lo usará para generar recomendaciones personalizadas.</p>
+            </div>
+          </div>
+          <textarea
+            name="corporate_context"
+            className="w-full mt-4 h-32 border border-slate-300 rounded-lg p-3 text-sm focus:ring-2 focus:ring-purple-600 focus:border-purple-600 resize-y"
+            placeholder="Ej: El equipo de TI consta de 5 personas. Según el organigrama, el rol de seguridad reporta al CTO. Nos rige la Ley de Protección de Datos Personales 25.326..."
+          ></textarea>
+        </div>
+
         {dimensions.map((dim, dimIdx) => {
           if (dim.questions.length === 0) return null;
 
@@ -122,10 +163,15 @@ export default async function EvaluateCasePage({ params }: { params: { id: strin
                   return (
                     <div key={q.id} className={`p-6 hover:bg-slate-50 transition-colors ${isAnswered ? 'bg-green-50/30' : ''}`}>
                       <div className="flex items-start gap-3 mb-4">
-                        <div className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-bold shrink-0">
+                        <div className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
                           {qIndex + 1}
                         </div>
-                        <p className="text-slate-800 font-semibold flex-1 pt-0.5">{q.text}</p>
+                        <div className="flex-1">
+                          <p className="text-slate-800 font-semibold">{q.text}</p>
+                          {q.description && (
+                            <p className="text-sm text-slate-500 mt-1 leading-relaxed">{q.description}</p>
+                          )}
+                        </div>
                         {isAnswered && (
                           <CheckCircle className="w-5 h-5 text-green-600 shrink-0" />
                         )}

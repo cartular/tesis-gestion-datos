@@ -14,10 +14,10 @@ export default async function Topbar() {
   }
 
   const getMaturityLabel = (score: number) => {
-    if (score < 1) return { label: 'Inicial', color: 'bg-red-100 text-red-700 border-red-200' };
-    if (score < 2) return { label: 'Básico', color: 'bg-orange-100 text-orange-700 border-orange-200' };
-    if (score < 3) return { label: 'Definido', color: 'bg-yellow-100 text-yellow-700 border-yellow-200' };
-    if (score < 4) return { label: 'Gestionado', color: 'bg-blue-100 text-blue-700 border-blue-200' };
+    if (score < 1.5) return { label: 'Inicial', color: 'bg-red-100 text-red-700 border-red-200' };
+    if (score < 2.5) return { label: 'Repetible', color: 'bg-orange-100 text-orange-700 border-orange-200' };
+    if (score < 3.5) return { label: 'Definido', color: 'bg-yellow-100 text-yellow-700 border-yellow-200' };
+    if (score < 4.5) return { label: 'Gestionado', color: 'bg-blue-100 text-blue-700 border-blue-200' };
     return { label: 'Optimizado', color: 'bg-green-100 text-green-700 border-green-200' };
   };
 

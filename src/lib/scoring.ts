@@ -9,10 +9,10 @@ export interface AnalysisResult {
 }
 
 function getMaturityLevel(score: number): string {
-  if (score < 1) return 'INICIAL';
-  if (score < 2) return 'BÁSICO';
-  if (score < 3) return 'DEFINIDO';
-  if (score < 4) return 'GESTIONADO';
+  if (score < 1.5) return 'INICIAL';
+  if (score < 2.5) return 'REPETIBLE';
+  if (score < 3.5) return 'DEFINIDO';
+  if (score < 4.5) return 'GESTIONADO';
   return 'OPTIMIZADO';
 }
 
@@ -115,75 +115,31 @@ export async function detectGapsAndRecommendations(caseId: string) {
   for (const res of results) {
     const dim = res.dimension.name;
     const score = res.score;
+    const gapValue = res.gap; // Target (5.0) - Score
 
-    if (dim === 'Gobierno' && score < 2) {
+    // Si hay una brecha significativa (gap mayor a 1.0)
+    if (gapValue >= 1.0) {
+      let severity = 'MEDIUM';
+      if (gapValue >= 3.0) severity = 'CRITICAL';
+      else if (gapValue >= 2.0) severity = 'HIGH';
+
       gapsToCreate.push({
-        title: 'No existe comité de gobernanza de datos',
-        description: 'Falta de estructura formal para la toma de decisiones en datos',
-        severity: 'CRITICAL',
+        title: `Brecha en ${dim}`,
+        description: `El nivel actual (${score.toFixed(1)}) está por debajo del objetivo esperado. Se requiere madurar procesos y formalizar controles.`,
+        severity,
         dimensionId: res.dimensionId,
       });
-      recommendationFrameworks['Gobierno'] = 'COBIT 2019,DCAM';
-    }
 
-    if (dim === 'Operación' && score < 2) {
-      gapsToCreate.push({
-        title: 'Gestión de incidentes informal',
-        description: 'No hay procesos documentados para gestionar incidentes de datos',
-        severity: 'HIGH',
-        dimensionId: res.dimensionId,
-      });
-      recommendationFrameworks['Operación'] = 'ITIL 4,DAMA-DMBOK';
-    }
-
-    if (dim === 'Calidad de Datos' && score < 2) {
-      gapsToCreate.push({
-        title: 'Ausencia de política de calidad de datos',
-        description: 'No existen estándares definidos ni herramientas de validación',
-        severity: 'HIGH',
-        dimensionId: res.dimensionId,
-      });
-      recommendationFrameworks['Calidad de Datos'] = 'ISO 8000,ISO/IEC 25012,DAMA-DMBOK';
-    }
-
-    if (dim === 'Seguridad' && score < 2) {
-      gapsToCreate.push({
-        title: 'Controles de acceso básicos y enfoque reactivo en seguridad',
-        description: 'Acceso a sistemas principalmente por usuario/contraseña, sin auditoría regular',
-        severity: 'CRITICAL',
-        dimensionId: res.dimensionId,
-      });
-      recommendationFrameworks['Seguridad'] = 'ISO 27001,COBIT 2019';
-    }
-
-    if (dim === 'Arquitectura' && score < 2) {
-      gapsToCreate.push({
-        title: 'Arquitectura de datos no documentada',
-        description: 'No existe mapeo claro de flujos de datos entre sistemas',
-        severity: 'MEDIUM',
-        dimensionId: res.dimensionId,
-      });
-      recommendationFrameworks['Arquitectura'] = 'TOGAF,DCAM';
-    }
-
-    if (dim === 'Cumplimiento' && score < 2) {
-      gapsToCreate.push({
-        title: 'Cumplimiento normativo no gestionado',
-        description: 'No se audita regularmente el cumplimiento con regulaciones aplicables',
-        severity: 'HIGH',
-        dimensionId: res.dimensionId,
-      });
-      recommendationFrameworks['Cumplimiento'] = 'COBIT 2019,ISO 27001';
-    }
-
-    if (dim === 'Procesos' && score < 2) {
-      gapsToCreate.push({
-        title: 'Procesos del ciclo de vida del dato no documentados',
-        description: 'Falta de lineaje de datos y automatización de procesos',
-        severity: 'MEDIUM',
-        dimensionId: res.dimensionId,
-      });
-      recommendationFrameworks['Procesos'] = 'DAMA-DMBOK,ITIL 4';
+      // Sugerencias dinámicas según la dimensión
+      if (dim.includes('Gobernanza') || dim.includes('Gestión')) {
+        recommendationFrameworks[dim] = 'DAMA-DMBOK,DCAM';
+      } else if (dim.includes('Seguridad')) {
+        recommendationFrameworks[dim] = 'ISO 27001,NIST';
+      } else if (dim.includes('Procesos')) {
+        recommendationFrameworks[dim] = 'COBIT 2019,ITIL';
+      } else {
+        recommendationFrameworks[dim] = 'TOGAF,DMM';
+      }
     }
   }
 
@@ -200,6 +156,8 @@ export async function detectGapsAndRecommendations(caseId: string) {
 
   return { gaps: gapsToCreate, recommendationFrameworks };
 }
+
+import { DeterministicRecommendationEngine, GapInput } from './deterministic-recommendations';
 
 export async function rankFrameworksAndGenerateRecommendations(caseId: string) {
   const results = await prisma.assessmentResult.findMany({
@@ -241,40 +199,56 @@ export async function rankFrameworksAndGenerateRecommendations(caseId: string) {
     .sort((a, b) => b.score - a.score)
     .slice(0, 3);
 
-  // Generate recommendations based on frameworks and gaps
+  // Generar Recomendaciones usando IA
   await prisma.recommendation.deleteMany({ where: { caseId } });
 
   const gaps = await prisma.gap.findMany({
     where: { caseId },
     include: { dimension: true }
   });
+  
+  // Extraer documentos (contexto)
+  const caseDocs = await prisma.document.findMany({
+    where: { caseId }
+  });
+  
+  const contextDocs: DocumentContext[] = caseDocs.map(doc => ({
+    id: doc.id,
+    type: doc.type as any,
+    contentSummary: doc.content
+  }));
 
-  let recOrder = 0;
-  for (const gap of gaps) {
-    for (const fwScore of sortedFrameworks.slice(0, 2)) {
-      const framework = fwScore.framework;
-      const affinity = framework.affinities.find(a => a.dimensionId === gap.dimensionId);
+  // Mapear Gaps al formato de IA
+  const aiGaps: GapInput[] = gaps.map(gap => {
+    const result = results.find(r => r.dimensionId === gap.dimensionId);
+    return {
+      dimension: gap.dimension.name,
+      indicator: gap.title,
+      currentLevel: result?.score || 0,
+      targetLevel: result?.targetScore || 5.0,
+      gapValue: result?.gap || 0
+    };
+  });
 
-      if (affinity && affinity.affinity > 0.6) {
-        const priority = gap.severity === 'CRITICAL' ? 'CRITICAL' : gap.severity === 'HIGH' ? 'HIGH' : 'MEDIUM';
-        const effort = ['ISO 27001', 'TOGAF'].includes(framework.name) ? 'HIGH' : 'MEDIUM';
+  const detEngine = new DeterministicRecommendationEngine();
+  const detRecs = aiGaps.filter(g => g.gapValue >= 1.0).map(gap => detEngine.analyzeGap(gap));
 
-        await prisma.recommendation.create({
-          data: {
-            title: `Implementar ${framework.name} para ${gap.dimension.name}`,
-            description: gap.description,
-            priority,
-            effort,
-            impact: 'HIGH',
-            term: priority === 'CRITICAL' ? 'QUICK_WINS' : 'FORMALIZATION',
-            frameworkId: framework.id,
-            dimensionId: gap.dimensionId,
-            caseId,
-          },
-        });
-        recOrder++;
-      }
-    }
+  // Guardar en BD
+  for (const rec of detRecs) {
+    const matchedGap = gaps.find(g => rec.title.includes(g.indicator)) || gaps[0]; // fallback
+    
+    await prisma.recommendation.create({
+      data: {
+        title: rec.title,
+        description: 'Pasos accionables:\\n- ' + rec.actionableSteps.join('\\n- '),
+        priority: rec.priority,
+        effort: rec.estimatedEffort,
+        impact: rec.expectedImpact,
+        term: rec.isQuickWin ? 'QUICK_WINS' : (rec.priority === 'CRITICAL' ? 'FORMALIZATION' : 'CONSOLIDATION'),
+        dimensionId: matchedGap?.dimensionId,
+        caseId,
+      },
+    });
   }
 
   return sortedFrameworks;

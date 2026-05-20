@@ -44,7 +44,6 @@ export default function Sidebar() {
           <div className="space-y-0.5">
             <NavItem href="/" icon={Home} label="Dashboard" />
             <NavItem href="/companies" icon={Building2} label="Empresas" />
-            <NavItem href="/cases" icon={FolderKanban} label="Casos" />
           </div>
         </div>
 

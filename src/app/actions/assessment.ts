@@ -3,7 +3,7 @@
 import prisma from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { processAssessmentScore } from '@/lib/scoring';
+import { runCompleteAnalysis } from '@/lib/scoring';
 
 export async function submitAssessment(caseId: string, formData: FormData) {
   // Extract all questions from formData
@@ -41,13 +41,27 @@ export async function submitAssessment(caseId: string, formData: FormData) {
     });
   }
 
-  // Trigger evaluation engine (Etapa 5)
-  await processAssessmentScore(caseId);
+  const corporateContext = formData.get('corporate_context') as string;
+  if (corporateContext && corporateContext.trim().length > 0) {
+    // Save as document
+    await prisma.document.create({
+      data: {
+        name: 'Contexto Pegado Manualmente',
+        type: 'OTHER',
+        content: corporateContext,
+        caseId: caseId
+      }
+    });
+  }
+
+  // Trigger evaluation engine (Etapa 5) - Corre TODO el ciclo
+  await runCompleteAnalysis(caseId);
 
   // Revalidate views
   revalidatePath('/');
   revalidatePath('/cases');
+  revalidatePath(`/cases/${caseId}`);
   
-  // Go back to the dashboard/analysis view
-  redirect('/');
+  // Go to results dashboard
+  redirect(`/cases/${caseId}/results`);
 }

@@ -1,4 +1,5 @@
 import prisma from '@/lib/db';
+import Link from 'next/link';
 import { Building2, Plus, MoreVertical, Mail, Users } from 'lucide-react';
 
 export default async function CompaniesPage() {
@@ -22,10 +23,10 @@ export default async function CompaniesPage() {
             </h1>
             <p className="text-blue-100 text-sm">Administra los clientes vinculados a la Consultora.</p>
           </div>
-          <button className="flex items-center gap-2 px-4 py-3 bg-white text-blue-600 rounded-xl font-semibold hover:bg-blue-50 transition-colors shadow-lg">
+          <Link href="/companies/new" className="flex items-center gap-2 px-4 py-3 bg-white text-blue-600 rounded-xl font-semibold hover:bg-blue-50 transition-colors shadow-lg">
             <Plus className="w-5 h-5" />
             Nueva Empresa
-          </button>
+          </Link>
         </div>
 
         {/* Stats */}
@@ -95,9 +96,9 @@ export default async function CompaniesPage() {
                     </span>
                   </td>
                   <td className="px-6 py-4 text-right">
-                    <button className="p-2 hover:bg-slate-200 rounded-lg transition-colors text-slate-600 hover:text-slate-800">
-                      <MoreVertical className="w-4 h-4" />
-                    </button>
+                    <Link href={`/companies/${company.id}`} className="inline-flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors">
+                      Ver Casos
+                    </Link>
                   </td>
                 </tr>
               ))}

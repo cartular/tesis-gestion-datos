@@ -56,7 +56,7 @@ model Framework {
   id             String              @id @default(uuid())
   name           String
   version        String?
-  category       String?
+  // category removida o dejada obsoleta
   description    String?
   complexity     String?
   applicability  String?
@@ -66,11 +66,35 @@ model Framework {
   useCases       String?
   prerequisites  String?
   isActive       Boolean             @default(true)
+  status         String              @default("PUBLISHED") // DRAFT, VALIDATED, PUBLISHED, ARCHIVED
   weight         Float               @default(1.0)
   affinities     FrameworkAffinity[]
   recommendations Recommendation[]
+  domains        FrameworkDomain[]
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
+}
+
+model FrameworkDomain {
+  id          String    @id @default(uuid())
+  frameworkId String
+  framework   Framework @relation(fields: [frameworkId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  criteria    FrameworkCriterion[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model FrameworkCriterion {
+  id          String    @id @default(uuid())
+  domainId    String
+  domain      FrameworkDomain @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  type        String    // POLICY, PROCESS, ROLE, METRIC, CONTROL
+  name        String
+  description String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 }
 
 model Dimension {
