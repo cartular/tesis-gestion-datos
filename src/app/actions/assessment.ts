@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { runCompleteAnalysis } from '@/lib/scoring';
 
-export async function submitAssessment(caseId: string, formData: FormData) {
+export async function submitAssessment(companyId: string, caseId: string, formData: FormData) {
   // Extract all questions from formData
   // Form fields are expected to be in the format: q_{questionId}_score and q_{questionId}_evidence
   
@@ -48,7 +48,7 @@ export async function submitAssessment(caseId: string, formData: FormData) {
       data: {
         name: 'Contexto Pegado Manualmente',
         type: 'OTHER',
-        content: corporateContext,
+        extractedText: corporateContext,
         caseId: caseId
       }
     });
@@ -59,9 +59,10 @@ export async function submitAssessment(caseId: string, formData: FormData) {
 
   // Revalidate views
   revalidatePath('/');
-  revalidatePath('/cases');
-  revalidatePath(`/cases/${caseId}`);
+  revalidatePath('/companies');
+  revalidatePath(`/companies/${companyId}`);
+  revalidatePath(`/companies/${companyId}/cases/${caseId}`);
   
   // Go to results dashboard
-  redirect(`/cases/${caseId}/results`);
+  redirect(`/companies/${companyId}/cases/${caseId}`);
 }

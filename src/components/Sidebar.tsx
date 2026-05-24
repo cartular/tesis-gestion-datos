@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Database, Home, Building2, FolderKanban, Layers, ArrowLeftRight, Lightbulb, Map, ChevronRight } from 'lucide-react';
+import { Database, Home, Building2, FolderKanban, Layers, ArrowLeftRight, Lightbulb, Map, ChevronRight, Settings } from 'lucide-react';
 
 export default function Sidebar() {
   const pathname = usePathname();
@@ -40,20 +40,23 @@ export default function Sidebar() {
       {/* Nav */}
       <nav className="flex-1 px-3 py-4 overflow-y-auto space-y-5">
         <div>
-          <p className="text-[10px] font-bold text-slate-600 uppercase tracking-widest px-3 mb-2">Principal</p>
+          <p className="text-[10px] font-bold text-slate-600 uppercase tracking-widest px-3 mb-2">Operaciones</p>
           <div className="space-y-0.5">
-            <NavItem href="/" icon={Home} label="Dashboard" />
             <NavItem href="/companies" icon={Building2} label="Empresas" />
           </div>
         </div>
 
         <div>
-          <p className="text-[10px] font-bold text-slate-600 uppercase tracking-widest px-3 mb-2">Análisis</p>
+          <p className="text-[10px] font-bold text-slate-600 uppercase tracking-widest px-3 mb-2">Librería</p>
           <div className="space-y-0.5">
-            <NavItem href="/frameworks" icon={Layers} label="Marcos" />
-            <NavItem href="/frameworks/compare" icon={ArrowLeftRight} label="Comparar Marcos" />
-            <NavItem href="/recommendations" icon={Lightbulb} label="Recomendaciones" />
-            <NavItem href="/roadmap" icon={Map} label="Roadmap" />
+            <NavItem href="/frameworks" icon={Layers} label="Marcos de Referencia" />
+          </div>
+        </div>
+        
+        <div>
+          <p className="text-[10px] font-bold text-slate-600 uppercase tracking-widest px-3 mb-2">Sistema</p>
+          <div className="space-y-0.5">
+            <NavItem href="/settings" icon={Settings} label="Ajustes" />
           </div>
         </div>
       </nav>

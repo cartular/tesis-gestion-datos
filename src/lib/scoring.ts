@@ -1,4 +1,6 @@
 import prisma from './db';
+import { runFrameworkMatching } from './framework-matcher';
+import { DeterministicRecommendationEngine, GapInput } from './deterministic-recommendations';
 
 export interface AnalysisResult {
   globalScore: number;
@@ -6,12 +8,14 @@ export interface AnalysisResult {
   gaps: any[];
   recommendations: any[];
   roadmapItems: any[];
+  matchedFrameworks: any[];
 }
 
 function getMaturityLevel(score: number): string {
-  if (score < 1.5) return 'INICIAL';
-  if (score < 2.5) return 'REPETIBLE';
-  if (score < 3.5) return 'DEFINIDO';
+  if (score < 1.0) return 'INEXISTENTE';
+  if (score < 2.0) return 'INICIAL';
+  if (score < 3.0) return 'REPETIBLE';
+  if (score < 4.0) return 'DEFINIDO';
   if (score < 4.5) return 'GESTIONADO';
   return 'OPTIMIZADO';
 }
@@ -19,32 +23,53 @@ function getMaturityLevel(score: number): string {
 function calculateDimensionWeight(dimName: string): number {
   const weights: Record<string, number> = {
     'Gobierno': 1.2,
+    'Gobernanza': 1.2,
     'Seguridad': 1.3,
+    'Seguridad y Cumplimiento': 1.3,
     'Calidad de Datos': 1.1,
+    'Calidad del Dato': 1.1,
     'Cumplimiento': 1.2,
     'Procesos': 1.0,
+    'Procesos y Operaciones': 1.0,
     'Operación': 0.9,
     'Arquitectura': 1.0,
+    'Arquitectura y Plataforma': 1.0,
     'Estrategia': 1.1,
+    'Gestión de Datos': 1.1,
+    'Gobernanza de Datos': 1.2,
   };
-  return weights[dimName] || 1.0;
+  if (weights[dimName]) return weights[dimName];
+  for (const [key, val] of Object.entries(weights)) {
+    if (dimName.toLowerCase().includes(key.toLowerCase()) || key.toLowerCase().includes(dimName.toLowerCase())) {
+      return val;
+    }
+  }
+  return 1.0;
 }
 
+// ─── PASO 1: Calcular scores por dimensión ───
 export async function processAssessmentScore(caseId: string) {
   const responses = await prisma.assessmentResponse.findMany({
     where: { caseId },
-    include: {
-      question: {
-        include: { dimension: true }
-      }
-    }
+    include: { question: { include: { dimension: true } } }
   });
 
-  if (!responses.length) {
-    throw new Error('No hay respuestas para calcular');
+  if (!responses.length) throw new Error('No hay respuestas para calcular');
+
+  const objectives = await prisma.strategicObjective.findMany({
+    where: { caseId },
+    include: { dimension: true }
+  });
+
+  const targetByDimension: Record<string, number> = {};
+  for (const obj of objectives) {
+    if (obj.dimensionId) {
+      const current = targetByDimension[obj.dimensionId] || 0;
+      targetByDimension[obj.dimensionId] = Math.max(current, obj.targetLevel);
+    }
   }
 
-  const dimensionScores: Record<string, { totalScore: number, count: number, dimensionId: string, targetScore: number }> = {};
+  const dimensionScores: Record<string, { totalScore: number; count: number; dimensionId: string; targetScore: number }> = {};
 
   for (const resp of responses) {
     const dimId = resp.question.dimensionId;
@@ -53,7 +78,7 @@ export async function processAssessmentScore(caseId: string) {
         totalScore: 0,
         count: 0,
         dimensionId: dimId,
-        targetScore: 5.0
+        targetScore: targetByDimension[dimId] || 4.0
       };
     }
     dimensionScores[dimId].totalScore += resp.score;
@@ -68,179 +93,112 @@ export async function processAssessmentScore(caseId: string) {
 
   for (const dim of Object.values(dimensionScores)) {
     const averageScore = dim.totalScore / dim.count;
-    const gap = dim.targetScore - averageScore;
+    const gap = Math.max(0, dim.targetScore - averageScore);
     const maturityLevel = getMaturityLevel(averageScore);
 
     const result = await prisma.assessmentResult.create({
-      data: {
-        score: averageScore,
-        targetScore: dim.targetScore,
-        gap,
-        maturityLevel,
-        dimensionId: dim.dimensionId,
-        caseId: caseId
-      }
+      data: { score: averageScore, targetScore: dim.targetScore, gap, maturityLevel, dimensionId: dim.dimensionId, caseId }
     });
 
     const dimension = await prisma.dimension.findUnique({ where: { id: dim.dimensionId } });
     const weight = dimension ? calculateDimensionWeight(dimension.name) : 1.0;
     totalWeightedScore += averageScore * weight;
     totalWeight += weight;
-
     resultsProcessed.push(result);
   }
 
   const globalScore = totalWeight > 0 ? totalWeightedScore / totalWeight : 0;
-
   await prisma.case.update({
     where: { id: caseId },
-    data: {
-      status: 'COMPLETED',
-      globalScore: Math.round(globalScore * 10) / 10
-    }
+    data: { status: 'COMPLETED', globalScore: Math.round(globalScore * 10) / 10 }
   });
 
   return resultsProcessed;
 }
 
-export async function detectGapsAndRecommendations(caseId: string) {
+// ─── PASO 2: Detectar Brechas ───
+export async function detectGaps(caseId: string) {
   const results = await prisma.assessmentResult.findMany({
     where: { caseId },
     include: { dimension: true }
   });
 
-  const gapsToCreate = [];
-  const recommendationFrameworks: Record<string, string> = {};
+  const objectives = await prisma.strategicObjective.findMany({ where: { caseId } });
+  const objByDimension: Record<string, string> = {};
+  for (const obj of objectives) {
+    if (obj.dimensionId) objByDimension[obj.dimensionId] = obj.id;
+  }
+
+  await prisma.gap.deleteMany({ where: { caseId } });
+  const gapsCreated = [];
 
   for (const res of results) {
     const dim = res.dimension.name;
     const score = res.score;
-    const gapValue = res.gap; // Target (5.0) - Score
+    const target = res.targetScore;
+    const magnitude = Math.max(0, target - score);
 
-    // Si hay una brecha significativa (gap mayor a 1.0)
-    if (gapValue >= 1.0) {
-      let severity = 'MEDIUM';
-      if (gapValue >= 3.0) severity = 'CRITICAL';
-      else if (gapValue >= 2.0) severity = 'HIGH';
+    if (magnitude < 0.5) continue;
 
-      gapsToCreate.push({
-        title: `Brecha en ${dim}`,
-        description: `El nivel actual (${score.toFixed(1)}) está por debajo del objetivo esperado. Se requiere madurar procesos y formalizar controles.`,
-        severity,
-        dimensionId: res.dimensionId,
-      });
+    let severity = 'LOW';
+    if (magnitude >= 3.0) severity = 'CRITICAL';
+    else if (magnitude >= 2.0) severity = 'HIGH';
+    else if (magnitude >= 1.0) severity = 'MEDIUM';
 
-      // Sugerencias dinámicas según la dimensión
-      if (dim.includes('Gobernanza') || dim.includes('Gestión')) {
-        recommendationFrameworks[dim] = 'DAMA-DMBOK,DCAM';
-      } else if (dim.includes('Seguridad')) {
-        recommendationFrameworks[dim] = 'ISO 27001,NIST';
-      } else if (dim.includes('Procesos')) {
-        recommendationFrameworks[dim] = 'COBIT 2019,ITIL';
-      } else {
-        recommendationFrameworks[dim] = 'TOGAF,DMM';
-      }
-    }
-  }
+    let criterionType: string | undefined;
+    const dimLower = dim.toLowerCase();
+    if (dimLower.includes('gobernanza') || dimLower.includes('gobierno')) criterionType = 'POLICY';
+    else if (dimLower.includes('seguridad')) criterionType = 'CONTROL';
+    else if (dimLower.includes('calidad') || dimLower.includes('dato')) criterionType = 'METRIC';
+    else if (dimLower.includes('proceso') || dimLower.includes('operac')) criterionType = 'PROCESS';
+    else if (dimLower.includes('arquitectura')) criterionType = 'PROCESS';
 
-  // Create gaps
-  await prisma.gap.deleteMany({ where: { caseId } });
-  for (const gap of gapsToCreate) {
-    await prisma.gap.create({
+    const gap = await prisma.gap.create({
       data: {
-        ...gap,
+        title: `Brecha en ${dim}`,
+        description: `Nivel actual: ${score.toFixed(1)} / Nivel objetivo: ${target.toFixed(1)}. Se requiere avanzar ${magnitude.toFixed(1)} niveles de madurez.`,
+        severity,
+        currentLevel: score,
+        targetLevel: target,
+        magnitude,
+        criterionType,
+        dimensionId: res.dimensionId,
         caseId,
-      },
+        objectiveId: objByDimension[res.dimensionId] || undefined,
+      }
     });
+    gapsCreated.push(gap);
   }
 
-  return { gaps: gapsToCreate, recommendationFrameworks };
+  return gapsCreated;
 }
 
-import { DeterministicRecommendationEngine, GapInput } from './deterministic-recommendations';
-
-export async function rankFrameworksAndGenerateRecommendations(caseId: string) {
-  const results = await prisma.assessmentResult.findMany({
-    where: { caseId },
-    include: { dimension: true }
-  });
-
-  const frameworks = await prisma.framework.findMany({
-    include: { affinities: { include: { dimension: true } } }
-  });
-
-  // Score each framework
-  const framedworkScores: Record<string, { score: number, framework: any }> = {};
-
-  for (const framework of frameworks) {
-    let totalScore = 0;
-    let totalWeight = 0;
-
-    for (const result of results) {
-      const affinity = framework.affinities.find(a => a.dimensionId === result.dimensionId);
-      const affinityScore = affinity?.affinity || 0;
-      const gapWeight = Math.max(0, result.gap) / 5.0; // Normalized gap weight
-
-      const dimensionWeight = calculateDimensionWeight(result.dimension.name);
-      const score = affinityScore * gapWeight * dimensionWeight;
-
-      totalScore += score;
-      totalWeight += dimensionWeight;
-    }
-
-    framedworkScores[framework.name] = {
-      score: totalWeight > 0 ? totalScore / totalWeight : 0,
-      framework,
-    };
-  }
-
-  // Sort and get top 3
-  const sortedFrameworks = Object.values(framedworkScores)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3);
-
-  // Generar Recomendaciones usando IA
-  await prisma.recommendation.deleteMany({ where: { caseId } });
-
+// ─── PASO 3: Recomendaciones determinísticas ───
+export async function generateRecommendations(caseId: string) {
   const gaps = await prisma.gap.findMany({
     where: { caseId },
     include: { dimension: true }
   });
-  
-  // Extraer documentos (contexto)
-  const caseDocs = await prisma.document.findMany({
-    where: { caseId }
-  });
-  
-  const contextDocs: DocumentContext[] = caseDocs.map(doc => ({
-    id: doc.id,
-    type: doc.type as any,
-    contentSummary: doc.content
+
+  await prisma.recommendation.deleteMany({ where: { caseId } });
+
+  const aiGaps: GapInput[] = gaps.map(gap => ({
+    dimension: gap.dimension.name,
+    indicator: gap.title,
+    currentLevel: gap.currentLevel,
+    targetLevel: gap.targetLevel,
+    gapValue: gap.magnitude
   }));
 
-  // Mapear Gaps al formato de IA
-  const aiGaps: GapInput[] = gaps.map(gap => {
-    const result = results.find(r => r.dimensionId === gap.dimensionId);
-    return {
-      dimension: gap.dimension.name,
-      indicator: gap.title,
-      currentLevel: result?.score || 0,
-      targetLevel: result?.targetScore || 5.0,
-      gapValue: result?.gap || 0
-    };
-  });
-
   const detEngine = new DeterministicRecommendationEngine();
-  const detRecs = aiGaps.filter(g => g.gapValue >= 1.0).map(gap => detEngine.analyzeGap(gap));
+  const detRecs = aiGaps.filter(g => g.gapValue >= 0.5).map(gap => detEngine.analyzeGap(gap));
 
-  // Guardar en BD
   for (const rec of detRecs) {
-    const matchedGap = gaps.find(g => rec.title.includes(g.indicator)) || gaps[0]; // fallback
-    
+    const matchedGap = gaps.find(g => rec.title.includes(g.title.split(' ').pop()!)) || gaps[0];
     await prisma.recommendation.create({
       data: {
         title: rec.title,
-        description: 'Pasos accionables:\\n- ' + rec.actionableSteps.join('\\n- '),
+        description: 'Pasos accionables:\n- ' + rec.actionableSteps.join('\n- '),
         priority: rec.priority,
         effort: rec.estimatedEffort,
         impact: rec.expectedImpact,
@@ -250,32 +208,52 @@ export async function rankFrameworksAndGenerateRecommendations(caseId: string) {
       },
     });
   }
-
-  return sortedFrameworks;
 }
 
+// ─── PASO 4: Roadmap ───
 export async function generateRoadmap(caseId: string) {
   const recommendations = await prisma.recommendation.findMany({
     where: { caseId },
     include: { framework: true, dimension: true }
   });
 
+  const topFrameworks = await prisma.matchedFramework.findMany({
+    where: { caseId },
+    include: { framework: true },
+    orderBy: { priorityRank: 'asc' },
+    take: 2
+  });
+
   await prisma.roadmapItem.deleteMany({ where: { caseId } });
 
-  // Create roadmap items grouped by term
-  const phases = ['QUICK_WINS', 'FORMALIZATION', 'CONSOLIDATION', 'OPTIMIZATION'];
   const phaseDescriptions: Record<string, string> = {
-    'QUICK_WINS': 'Ganancias rápidas - Implementar en 1-2 semanas',
-    'FORMALIZATION': 'Formalización - Implementar en 1-3 meses',
-    'CONSOLIDATION': 'Consolidación - Implementar en 2-6 meses',
-    'OPTIMIZATION': 'Optimización - Mejora continua',
+    'QUICK_WINS': '1-2 semanas',
+    'FORMALIZATION': '1-3 meses',
+    'CONSOLIDATION': '2-6 meses',
+    'OPTIMIZATION': '6-12 meses',
   };
 
   let itemOrder = 0;
-  for (const phase of phases) {
-    const phaseRecs = recommendations.filter(r => r.term === phase);
 
-    for (const rec of phaseRecs) {
+  if (topFrameworks.length > 0) {
+    itemOrder++;
+    await prisma.roadmapItem.create({
+      data: {
+        phase: 'FORMALIZATION',
+        title: `Adoptar ${topFrameworks[0].framework.name} como marco de referencia principal`,
+        description: topFrameworks[0].matchReason,
+        ownerRole: 'Responsable de Datos / CIO',
+        timeframe: '1-3 meses',
+        dependency: 'N/A',
+        expectedResult: `Alineación con ${topFrameworks[0].framework.name}`,
+        order: itemOrder,
+        caseId,
+      }
+    });
+  }
+
+  for (const phase of ['QUICK_WINS', 'FORMALIZATION', 'CONSOLIDATION', 'OPTIMIZATION']) {
+    for (const rec of recommendations.filter(r => r.term === phase)) {
       itemOrder++;
       await prisma.roadmapItem.create({
         data: {
@@ -285,7 +263,7 @@ export async function generateRoadmap(caseId: string) {
           ownerRole: rec.framework?.name ? `${rec.framework.name} Lead` : 'Project Lead',
           timeframe: phaseDescriptions[phase],
           dependency: itemOrder > 1 ? `Fase anterior completada` : 'N/A',
-          expectedResult: `${rec.dimension?.name} mejorado`,
+          expectedResult: `${rec.dimension?.name || 'Dimensión'} mejorado a nivel objetivo`,
           order: itemOrder,
           caseId,
         },
@@ -296,50 +274,27 @@ export async function generateRoadmap(caseId: string) {
   return itemOrder;
 }
 
+// ─── PIPELINE COMPLETO ───
 export async function runCompleteAnalysis(caseId: string): Promise<AnalysisResult> {
-  // 1. Process scores and calculate maturity
   await processAssessmentScore(caseId);
-
-  // 2. Detect gaps
-  await detectGapsAndRecommendations(caseId);
-
-  // 3. Rank frameworks and generate recommendations
-  await rankFrameworksAndGenerateRecommendations(caseId);
-
-  // 4. Generate roadmap
+  await detectGaps(caseId);
+  await runFrameworkMatching(caseId);
+  await generateRecommendations(caseId);
   await generateRoadmap(caseId);
 
-  // Fetch final results
-  const results = await prisma.assessmentResult.findMany({
-    where: { caseId },
-    include: { dimension: true }
-  });
-
-  const gaps = await prisma.gap.findMany({
-    where: { caseId },
-    include: { dimension: true }
-  });
-
-  const recommendations = await prisma.recommendation.findMany({
-    where: { caseId },
-    include: { framework: true, dimension: true }
-  });
-
-  const roadmapItems = await prisma.roadmapItem.findMany({
-    where: { caseId }
-  });
-
-  const theCase = await prisma.case.findUnique({
-    where: { id: caseId }
-  });
-
-  const globalScore = theCase?.globalScore || 0;
+  const results = await prisma.assessmentResult.findMany({ where: { caseId }, include: { dimension: true } });
+  const gaps = await prisma.gap.findMany({ where: { caseId }, include: { dimension: true } });
+  const recommendations = await prisma.recommendation.findMany({ where: { caseId }, include: { framework: true, dimension: true } });
+  const roadmapItems = await prisma.roadmapItem.findMany({ where: { caseId }, orderBy: { order: 'asc' } });
+  const theCase = await prisma.case.findUnique({ where: { id: caseId } });
+  const matched = await prisma.matchedFramework.findMany({ where: { caseId }, include: { framework: true }, orderBy: { priorityRank: 'asc' } });
 
   return {
-    globalScore,
+    globalScore: theCase?.globalScore || 0,
     results,
     gaps,
     recommendations,
     roadmapItems,
+    matchedFrameworks: matched,
   };
 }

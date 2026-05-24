@@ -11,6 +11,9 @@ datasource db {
   url      = "file:./dev.db"
 }
 
+// ─────────────────────────────────────────────
+//  EMPRESA
+// ─────────────────────────────────────────────
 model Company {
   id                  String   @id @default(uuid())
   name                String
@@ -29,34 +32,86 @@ model Company {
   cases               Case[]
 }
 
+// ─────────────────────────────────────────────
+//  CASO / EVALUACIÓN
+// ─────────────────────────────────────────────
 model Case {
-  id                    String    @id @default(uuid())
-  title                 String
-  description           String?
-  status                String    @default("DRAFT")
-  globalScore           Float?
-  companyId             String
-  company               Company   @relation(fields: [companyId], references: [id])
-  responses             AssessmentResponse[]
-  results               AssessmentResult[]
-  gaps                  Gap[]
-  recommendations       Recommendation[]
-  roadmapItems          RoadmapItem[]
-  documents             Document[]
-  objectives            Objective[]
-  notes                 String?
-  aiRecommendation      String?
-  recommendedFrameworks String?
-  aiStatus              String    @default("PENDING")
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
+  id               String    @id @default(uuid())
+  title            String
+  description      String?
+  status           String    @default("DRAFT") // DRAFT | IN_PROGRESS | COMPLETED | ARCHIVED
+  globalScore      Float?
+  companyId        String
+  company          Company   @relation(fields: [companyId], references: [id])
+
+  // Datos contextuales del caso
+  evaluatedArea    String?   // Área de la org evaluada (ej: "Área de TI", "Toda la organización")
+  responsibleName  String?   // Responsable/consultor que lleva el caso
+  sector           String?   // Sector de industria específico del caso
+  orgSize          String?   // MICRO | SMALL | MEDIUM | LARGE | ENTERPRISE
+  dataRegulations  String?   // JSON serializado: ["GDPR", "ISO 27001", "Ley 25326"]
+  dataCriticality  String?   // LOW | MEDIUM | HIGH | CRITICAL
+
+  // Relaciones
+  responses        AssessmentResponse[]
+  results          AssessmentResult[]
+  gaps             Gap[]
+  strategicObjectives StrategicObjective[]
+  matchedFrameworks   MatchedFramework[]
+  recommendations  Recommendation[]
+  roadmapItems     RoadmapItem[]
+  documents        Document[]
+
+  notes            String?
+  aiRecommendation String?
+  aiStatus         String    @default("PENDING")
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 }
 
+// ─────────────────────────────────────────────
+//  OBJETIVOS ESTRATÉGICOS DEL CASO
+// ─────────────────────────────────────────────
+model StrategicObjective {
+  id           String    @id @default(uuid())
+  caseId       String
+  case         Case      @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  // Tipo de objetivo
+  type         String    // MATURITY_LEVEL | CERTIFICATION | DATA_QUALITY | GOVERNANCE |
+                         // SECURITY | INTEGRATION | REGULATORY | DATA_CULTURE | CUSTOM
+  name         String
+  description  String?
+
+  // Dimensión y dominio afectado
+  dimensionId  String?
+  dimension    Dimension? @relation(fields: [dimensionId], references: [id])
+  domainName   String?   // Nombre libre del dominio afectado
+
+  // Nivel objetivo
+  targetLevel  Float     @default(4.0) // Nivel deseado en escala 0-5
+  priority     String    @default("HIGH") // CRITICAL | HIGH | MEDIUM | LOW
+  targetDate   DateTime?
+  justification String?
+  constraints   String?
+
+  // Relaciones de seguimiento
+  gaps         Gap[]
+
+  isCompleted  Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+// ─────────────────────────────────────────────
+//  MARCOS DE REFERENCIA
+// ─────────────────────────────────────────────
 model Framework {
   id             String              @id @default(uuid())
   name           String
   version        String?
-  // category removida o dejada obsoleta
+  type           String?             // BEST_PRACTICE | MATURITY_MODEL | CERTIFIABLE_NORM |
+                                     // GOVERNANCE | SECURITY | ARCHITECTURE
   description    String?
   complexity     String?
   applicability  String?
@@ -66,47 +121,68 @@ model Framework {
   useCases       String?
   prerequisites  String?
   isActive       Boolean             @default(true)
-  status         String              @default("PUBLISHED") // DRAFT, VALIDATED, PUBLISHED, ARCHIVED
+  status         String              @default("PUBLISHED") // DRAFT | VALIDATED | PUBLISHED | ARCHIVED
   weight         Float               @default(1.0)
+
   affinities     FrameworkAffinity[]
   recommendations Recommendation[]
   domains        FrameworkDomain[]
+  matchedFrameworks MatchedFramework[]
+
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
 }
 
 model FrameworkDomain {
-  id          String    @id @default(uuid())
+  id          String               @id @default(uuid())
   frameworkId String
-  framework   Framework @relation(fields: [frameworkId], references: [id], onDelete: Cascade)
+  framework   Framework            @relation(fields: [frameworkId], references: [id], onDelete: Cascade)
   name        String
   description String?
   criteria    FrameworkCriterion[]
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
 }
 
 model FrameworkCriterion {
-  id          String    @id @default(uuid())
-  domainId    String
-  domain      FrameworkDomain @relation(fields: [domainId], references: [id], onDelete: Cascade)
-  type        String    // POLICY, PROCESS, ROLE, METRIC, CONTROL
-  name        String
-  description String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id               String          @id @default(uuid())
+  domainId         String
+  domain           FrameworkDomain @relation(fields: [domainId], references: [id], onDelete: Cascade)
+
+  type             String          // POLICY | PROCESS | ROLE | METRIC | CONTROL
+  name             String
+  description      String?
+
+  // Vinculación con el sistema de evaluación
+  dimensionId      String?
+  dimension        Dimension?      @relation(fields: [dimensionId], references: [id])
+
+  expectedEvidence String?         // Qué evidencia se espera para cumplir este criterio
+  depth            Int             @default(1) // 1=básico, 2=intermedio, 3=avanzado
+  suggestedWeight  Float           @default(1.0)
+  applicability    String?         // A quién aplica este criterio
+  keywords         String?         // JSON: ["gobernanza","roles","steward"]
+
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
 }
 
+// ─────────────────────────────────────────────
+//  DIMENSIONES DEL SISTEMA
+// ─────────────────────────────────────────────
 model Dimension {
-  id              String              @id @default(uuid())
+  id              String               @id @default(uuid())
   name            String
   description     String?
-  weight          Float               @default(1.0)
+  weight          Float                @default(1.0)
+
   questions       Question[]
   results         AssessmentResult[]
   gaps            Gap[]
   affinities      FrameworkAffinity[]
   recommendations Recommendation[]
+  frameworkCriteria FrameworkCriterion[]
+  strategicObjectives StrategicObjective[]
 }
 
 model FrameworkAffinity {
@@ -118,6 +194,9 @@ model FrameworkAffinity {
   affinity    Float
 }
 
+// ─────────────────────────────────────────────
+//  CUESTIONARIO DE EVALUACIÓN
+// ─────────────────────────────────────────────
 model Question {
   id          String               @id @default(uuid())
   text        String
@@ -127,23 +206,31 @@ model Question {
   responses   AssessmentResponse[]
   order       Int                  @default(0)
   weight      Float                @default(1.0)
+
+  // Clasificación enriquecida
+  domainName   String?             // Dominio al que pertenece esta pregunta
+  criterionType String?            // POLICY | PROCESS | ROLE | METRIC | CONTROL
 }
 
 model AssessmentResponse {
-  id         String   @id @default(uuid())
-  score      Int
-  evidence   String?
-  questionId String
-  question   Question @relation(fields: [questionId], references: [id])
-  caseId     String
-  case       Case     @relation(fields: [caseId], references: [id])
-  createdAt  DateTime @default(now())
+  id              String   @id @default(uuid())
+  score           Int      // 0-5
+  evidence        String?
+  comment         String?
+  confidenceLevel String?  // LOW | MEDIUM | HIGH — confianza del respondente
+  respondentName  String?  // Quién respondió esta pregunta
+
+  questionId      String
+  question        Question @relation(fields: [questionId], references: [id])
+  caseId          String
+  case            Case     @relation(fields: [caseId], references: [id])
+  createdAt       DateTime @default(now())
 }
 
 model AssessmentResult {
   id            String    @id @default(uuid())
   score         Float
-  targetScore   Float     @default(5.0)
+  targetScore   Float     @default(4.0) // Ahora viene del StrategicObjective por dimensión
   gap           Float
   maturityLevel String?
   dimensionId   String
@@ -153,18 +240,59 @@ model AssessmentResult {
   createdAt     DateTime  @default(now())
 }
 
+// ─────────────────────────────────────────────
+//  BRECHAS
+// ─────────────────────────────────────────────
 model Gap {
-  id          String    @id @default(uuid())
-  title       String
-  description String?
-  severity    String
-  dimensionId String
-  dimension   Dimension @relation(fields: [dimensionId], references: [id])
-  caseId      String
-  case        Case      @relation(fields: [caseId], references: [id])
-  createdAt   DateTime  @default(now())
+  id           String    @id @default(uuid())
+  title        String
+  description  String?
+  severity     String    // LOW | MEDIUM | HIGH | CRITICAL
+
+  // Niveles para cálculo de brecha
+  currentLevel Float     @default(0)
+  targetLevel  Float     @default(4.0)
+  magnitude    Float     @default(0) // targetLevel - currentLevel
+
+  // Clasificación enriquecida
+  criterionType String?  // POLICY | PROCESS | ROLE | METRIC | CONTROL
+  domainName    String?
+
+  // Relaciones
+  dimensionId  String
+  dimension    Dimension @relation(fields: [dimensionId], references: [id])
+  caseId       String
+  case         Case      @relation(fields: [caseId], references: [id])
+
+  // Objetivo estratégico que originó esta brecha
+  objectiveId  String?
+  objective    StrategicObjective? @relation(fields: [objectiveId], references: [id])
+
+  createdAt    DateTime  @default(now())
 }
 
+// ─────────────────────────────────────────────
+//  MARCOS RECOMENDADOS (por caso)
+// ─────────────────────────────────────────────
+model MatchedFramework {
+  id                  String    @id @default(uuid())
+  caseId              String
+  case                Case      @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  frameworkId         String
+  framework           Framework @relation(fields: [frameworkId], references: [id])
+
+  relevanceScore      Float     // 0.0 - 1.0 — score de relevancia calculado
+  matchReason         String    // Justificación determinística legible
+  gapsCovered         String    @default("[]") // JSON: ["gapId1", "gapId2"]
+  priorityRank        Int       // 1 = más relevante para este caso
+  isManuallySelected  Boolean   @default(false) // El usuario puede forzar un marco
+
+  createdAt           DateTime  @default(now())
+}
+
+// ─────────────────────────────────────────────
+//  RECOMENDACIONES
+// ─────────────────────────────────────────────
 model Recommendation {
   id          String     @id @default(uuid())
   title       String
@@ -182,6 +310,9 @@ model Recommendation {
   createdAt   DateTime   @default(now())
 }
 
+// ─────────────────────────────────────────────
+//  ROADMAP
+// ─────────────────────────────────────────────
 model RoadmapItem {
   id             String   @id @default(uuid())
   phase          String
@@ -197,10 +328,13 @@ model RoadmapItem {
   createdAt      DateTime @default(now())
 }
 
+// ─────────────────────────────────────────────
+//  DOCUMENTOS
+// ─────────────────────────────────────────────
 model Document {
   id            String   @id @default(uuid())
   name          String
-  type          String   @default("PDF")
+  type          String   @default("PDF") // PDF | POLICY | PROCEDURE | LAW | ORG_CHART | OTHER
   extractedText String?
   summary       String?
   caseId        String
@@ -208,11 +342,3 @@ model Document {
   createdAt     DateTime @default(now())
 }
 
-model Objective {
-  id          String   @id @default(uuid())
-  description String
-  isCompleted Boolean  @default(false)
-  caseId      String
-  case        Case     @relation(fields: [caseId], references: [id])
-  createdAt   DateTime @default(now())
-}

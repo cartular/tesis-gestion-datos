@@ -4,9 +4,9 @@ import { submitAssessment } from '@/app/actions/assessment';
 import { ClipboardList, ArrowLeft, Save, CheckCircle, Info } from 'lucide-react';
 import Link from 'next/link';
 
-export default async function EvaluateCasePage({ params }: { params: { id: string } }) {
+export default async function EvaluateCasePage({ params }: { params: { id: string, caseId: string } }) {
   const caseData = await prisma.case.findUnique({
-    where: { id: params.id },
+    where: { id: params.caseId },
     include: { company: true }
   });
 
@@ -29,29 +29,13 @@ export default async function EvaluateCasePage({ params }: { params: { id: strin
   }
 
   // Next.js 13 Server Actions support directly binding the caseId
-  const submitWithId = submitAssessment.bind(null, caseData.id);
+  const submitWithId = submitAssessment.bind(null, params.id, params.caseId);
 
   const totalQuestions = dimensions.reduce((sum, d) => sum + d.questions.length, 0);
   const answeredQuestions = existingResponses.length;
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-12">
-      {/* Header */}
-      <div className="flex items-center gap-3 mb-4">
-        <Link href="/cases" className="p-2 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors bg-white">
-          <ArrowLeft className="w-5 h-5 text-slate-600" />
-        </Link>
-        <div>
-          <h1 className="text-3xl font-bold text-slate-800 flex items-center gap-2">
-            <ClipboardList className="w-8 h-8 text-blue-600" />
-            Cuestionario de Madurez
-          </h1>
-          <p className="text-sm text-slate-500 font-medium">
-            Evaluando a <span className="font-bold text-slate-700">{caseData.company.name}</span> — <span className="font-bold text-slate-700">{caseData.title}</span>
-          </p>
-        </div>
-      </div>
-
+    <div className="max-w-4xl mx-auto space-y-6 pb-12">
       {/* Hero Banner */}
       <div className="bg-gradient-to-r from-[#1E3A5F] to-[#2563EB] rounded-2xl p-6 text-white shadow-xl">
         <div className="flex items-start justify-between">
