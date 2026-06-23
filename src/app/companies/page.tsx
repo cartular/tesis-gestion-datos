@@ -1,6 +1,7 @@
 import prisma from '@/lib/db';
 import Link from 'next/link';
 import { Building2, Plus, MoreVertical, Mail, Users } from 'lucide-react';
+import DeleteCompanyButton from './DeleteCompanyButton';
 
 export default async function CompaniesPage() {
   const companies = await prisma.company.findMany({
@@ -96,9 +97,15 @@ export default async function CompaniesPage() {
                     </span>
                   </td>
                   <td className="px-6 py-4 text-right">
-                    <Link href={`/companies/${company.id}`} className="inline-flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors">
-                      Ir al Panel
-                    </Link>
+                    <div className="flex items-center justify-end gap-2">
+                      <Link href={`/companies/${company.id}/edit`} className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:bg-slate-100 transition-colors" title="Editar Empresa">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"></path></svg>
+                      </Link>
+                      <DeleteCompanyButton companyId={company.id} companyName={company.name} />
+                      <Link href={`/companies/${company.id}`} className="inline-flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors ml-2">
+                        Ir al Panel
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               ))}

@@ -11,7 +11,11 @@ export async function createCompany(formData: FormData) {
   const digitalMaturity = formData.get('digitalMaturity') as string;
   const regulatoryLevel = formData.get('regulatoryLevel') as string;
   const contactName = formData.get('contactName') as string;
+  const contactPhone = formData.get('contactPhone') as string;
   const email = formData.get('email') as string;
+  const location = formData.get('location') as string;
+  const cuit = formData.get('cuit') as string;
+  const definedAreas = formData.get('definedAreas') as string;
   const description = formData.get('description') as string;
 
   if (!name) {
@@ -27,7 +31,11 @@ export async function createCompany(formData: FormData) {
       digitalMaturity: digitalMaturity || undefined,
       regulatoryLevel: regulatoryLevel || undefined,
       contactName: contactName || undefined,
+      contactPhone: contactPhone || undefined,
       email: email || undefined,
+      location: location || undefined,
+      cuit: cuit || undefined,
+      definedAreas: definedAreas || undefined,
       description: description || undefined,
     },
   });
@@ -45,7 +53,11 @@ export async function updateCompany(companyId: string, formData: FormData) {
   const digitalMaturity = formData.get('digitalMaturity') as string;
   const regulatoryLevel = formData.get('regulatoryLevel') as string;
   const contactName = formData.get('contactName') as string;
+  const contactPhone = formData.get('contactPhone') as string;
   const email = formData.get('email') as string;
+  const location = formData.get('location') as string;
+  const cuit = formData.get('cuit') as string;
+  const definedAreas = formData.get('definedAreas') as string;
   const description = formData.get('description') as string;
 
   const updated = await prisma.company.update({
@@ -58,7 +70,11 @@ export async function updateCompany(companyId: string, formData: FormData) {
       ...(digitalMaturity !== undefined && { digitalMaturity: digitalMaturity || null }),
       ...(regulatoryLevel !== undefined && { regulatoryLevel: regulatoryLevel || null }),
       ...(contactName !== undefined && { contactName: contactName || null }),
+      ...(contactPhone !== undefined && { contactPhone: contactPhone || null }),
       ...(email !== undefined && { email: email || null }),
+      ...(location !== undefined && { location: location || null }),
+      ...(cuit !== undefined && { cuit: cuit || null }),
+      ...(definedAreas !== undefined && { definedAreas: definedAreas || null }),
       ...(description !== undefined && { description: description || null }),
     },
   });
@@ -99,10 +115,14 @@ export async function deleteCompany(companyId: string) {
       where: { caseId: caseItem.id },
     });
 
-    await prisma.objective.deleteMany({
+    await prisma.strategicObjective.deleteMany({
       where: { caseId: caseItem.id },
     });
   }
+
+  await prisma.matchedFramework.deleteMany({
+    where: { case: { companyId } }
+  });
 
   await prisma.case.deleteMany({
     where: { companyId },

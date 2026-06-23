@@ -64,9 +64,10 @@ export default function Sidebar() {
       {/* Footer */}
       <div className="px-5 py-4 border-t border-white/10">
         <div className="bg-white/5 rounded-lg px-3 py-2.5">
-          <p className="text-[10px] text-slate-500 font-medium">Tesis Universitaria</p>
-          <p className="text-xs text-slate-400 mt-0.5">Gestión de Datos como</p>
-          <p className="text-xs text-slate-400">Activo Estratégico</p>
+          <p className="text-xs text-slate-400 font-medium flex items-center gap-2">
+            <Database className="w-3 h-3" />
+            DataGov v1.0
+          </p>
         </div>
       </div>
     </aside>

@@ -26,6 +26,10 @@ model Company {
   strategicObjectives String?
   contactName         String?
   email               String?
+  contactPhone        String?
+  location            String?
+  cuit                String?
+  definedAreas        String?
   description         String?
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
