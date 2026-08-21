@@ -1,0 +1,8 @@
+starlette==0.41.3
+uvicorn[standard]==0.32.1
+pydantic==2.10.4
+httpx==0.28.1
+streamlit==1.40.2
+requests==2.32.3
+pytest==8.3.4
+anthropic==0.40.0
