@@ -116,6 +116,10 @@ with tab_nueva:
             "y el nivel objetivo (mejora que la organización quiere alcanzar). "
             "Bj = Estado objetivo − Estado actual."
         )
+        with st.expander("Ver escala de niveles de madurez (Tabla 21)"):
+            st.table(
+                [{"Nivel": k, "Descripción": v.split(" - ", 1)[1]} for k, v in NIVEL_MADUREZ_LABELS.items()]
+            )
 
         capacidades = obtener_capacidades()
         respuestas = []
@@ -130,7 +134,8 @@ with tab_nueva:
                     "Estado actual",
                     options=[1, 2, 3, 4, 5],
                     value=2,
-                    format_func=lambda v: str(v),
+                    format_func=lambda v: NIVEL_MADUREZ_LABELS[v],
+                    help="Nivel de desarrollo real de la organización hoy en esta capacidad (Tabla 18).",
                     key=f"actual_{cap['id']}",
                 )
             with col3:
@@ -138,7 +143,8 @@ with tab_nueva:
                     "Estado objetivo",
                     options=[1, 2, 3, 4, 5],
                     value=4,
-                    format_func=lambda v: str(v),
+                    format_func=lambda v: NIVEL_MADUREZ_LABELS[v],
+                    help="Nivel de desarrollo que la organización aspira a alcanzar en esta capacidad (Tabla 19).",
                     key=f"objetivo_{cap['id']}",
                 )
             respuestas.append({"capacidad_id": cap["id"], "nivel_actual": actual})
