@@ -72,21 +72,6 @@ _PERFIL_DMM = PerfilAdopcionMarco(
     aplicable_pyme=True,
 )
 
-# NIST CSF no forma parte de los seis marcos caracterizados en el Capítulo II
-# de la tesis: se agrega a pedido, con una caracterización propia (no la
-# metodología de comparación aplicada a los seis originales) a partir de la
-# documentación pública de NIST. Antes de tratarlo como parte formal de la
-# base de conocimiento de la tesis, conviene revisarlo con el mismo criterio
-# usado en el Capítulo IV para los demás marcos.
-_PERFIL_NIST_CSF = PerfilAdopcionMarco(
-    complejidad_adopcion="media",
-    dependencia_tecnologica="media",
-    foco_normativo="alto",
-    esfuerzo_recursos="medio",
-    permite_certificacion=False,
-    aplicable_pyme=True,
-)
-
 # ---------------------------------------------------------------------------
 # Marcos y versión vigente
 # ---------------------------------------------------------------------------
@@ -200,28 +185,6 @@ MARCOS: list[Marco] = [
             )
         ],
     ),
-    Marco(
-        id="nist_csf",
-        nombre="NIST CSF 2.0",
-        tipo="marco de gestión de riesgo de ciberseguridad",
-        descripcion_breve=(
-            "Marco de gestión de riesgo de ciberseguridad organizado en seis "
-            "funciones (Gobernar, Identificar, Proteger, Detectar, Responder, "
-            "Recuperar), con perfiles y niveles de implementación adaptables "
-            "al contexto. Su cobertura de la gestión de datos en sentido "
-            "amplio es parcial: fuerte en seguridad y gobierno del riesgo, "
-            "no aborda calidad de datos, metadatos ni analítica."
-        ),
-        versiones=[
-            VersionMarco(
-                marco_id="nist_csf",
-                version="2.0",
-                estado="vigente",
-                perfil_adopcion=_PERFIL_NIST_CSF,
-                fuentes=["NIST (2024). The NIST Cybersecurity Framework (CSF) 2.0."],
-            )
-        ],
-    ),
 ]
 
 MARCOS_POR_ID = {m.id: m for m in MARCOS}
@@ -239,42 +202,42 @@ _N = NivelCobertura.NO_CONTEMPLADO
 MATRIZ_COBERTURA: dict[str, dict[str, NivelCobertura]] = {
     "gobierno_datos": {
         "dama_dmbok": _A, "dcam": _A, "cobit2019": _A,
-        "iso8000": _B, "iso27001": _M, "dmm": _M, "nist_csf": _M,
+        "iso8000": _B, "iso27001": _M, "dmm": _M,
     },
     "calidad_datos": {
         "dama_dmbok": _A, "dcam": _M, "cobit2019": _B,
-        "iso8000": _A, "iso27001": _N, "dmm": _A, "nist_csf": _N,
+        "iso8000": _A, "iso27001": _N, "dmm": _A,
     },
     "roles_responsabilidades": {
         "dama_dmbok": _A, "dcam": _A, "cobit2019": _A,
-        "iso8000": _B, "iso27001": _M, "dmm": _M, "nist_csf": _A,
+        "iso8000": _B, "iso27001": _M, "dmm": _M,
     },
     "seguridad_informacion": {
         "dama_dmbok": _M, "dcam": _M, "cobit2019": _A,
-        "iso8000": _N, "iso27001": _A, "dmm": _B, "nist_csf": _A,
+        "iso8000": _N, "iso27001": _A, "dmm": _B,
     },
     "procesos_datos": {
         "dama_dmbok": _A, "dcam": _A, "cobit2019": _M,
-        "iso8000": _M, "iso27001": _M, "dmm": _M, "nist_csf": _B,
+        "iso8000": _M, "iso27001": _M, "dmm": _M,
     },
     "arquitectura_datos": {
         "dama_dmbok": _A, "dcam": _M, "cobit2019": _M,
-        "iso8000": _B, "iso27001": _B, "dmm": _M, "nist_csf": _B,
+        "iso8000": _B, "iso27001": _B, "dmm": _M,
     },
     "metadatos_maestros": {
         "dama_dmbok": _A, "dcam": _M, "cobit2019": _B,
-        "iso8000": _M, "iso27001": _N, "dmm": _M, "nist_csf": _N,
+        "iso8000": _M, "iso27001": _N, "dmm": _M,
     },
     "analitica_bi": {
         "dama_dmbok": _A, "dcam": _M, "cobit2019": _B,
-        "iso8000": _N, "iso27001": _N, "dmm": _M, "nist_csf": _N,
+        "iso8000": _N, "iso27001": _N, "dmm": _M,
     },
     "riesgo_cumplimiento": {
         "dama_dmbok": _B, "dcam": _B, "cobit2019": _A,
-        "iso8000": _B, "iso27001": _A, "dmm": _B, "nist_csf": _A,
+        "iso8000": _B, "iso27001": _A, "dmm": _B,
     },
     "madurez_mejora": {
         "dama_dmbok": _B, "dcam": _M, "cobit2019": _M,
-        "iso8000": _N, "iso27001": _B, "dmm": _A, "nist_csf": _M,
+        "iso8000": _N, "iso27001": _B, "dmm": _A,
     },
 }
