@@ -1,36 +1,110 @@
-This is a [Next.js](https://nextjs.org/) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# Sistema de apoyo a la selección de marcos de gestión de datos — Prototipo
 
-## Getting Started
+Prototipo funcional correspondiente al Capítulo V (diseño) y Capítulo VI
+(implementación) de la tesis *"Diseño de una herramienta de apoyo a la
+decisión para la selección de marcos de gestión y gobernanza de datos"*.
 
-First, run the development server:
+Implementa el flujo completo definido en el apartado 5.5:
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+Registrar organización → Registrar relevamiento y objetivos
+  → Procesamiento autónomo (diagnóstico, brechas, capacidades requeridas,
+     valoración de factores de adecuación, ponderación, ranking,
+     recomendación individual/combinada, roadmap)
+  → Resultado consolidado
+  → Validación única del consultor (aprobar / observar / rechazar)
+  → Informe final
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Un único punto de intervención humana, al final del proceso — no hay
+confirmaciones parciales de parámetros intermedios (ver apartado 5.1.1 de la
+tesis, nivel de automatización adoptado).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Estructura
 
-This project uses [`next/font`](https://nextjs.org/docs/basic-features/font-optimization) to automatically optimize and load Inter, a custom Google Font.
+```
+app/
+  core/            Núcleo de dominio, sin dependencias de framework web
+    models.py        Entidades (Organización, Evaluación, Marco, Brecha, …)
+    gaps.py           Bj = EOj − EAj (4.5)
+    adequacy.py       Los 5 factores de adecuación (4.7)
+    weighting.py      Ponderación de factores (4.8.1)
+    engine.py         NAm, ranking, proximidad, individual/combinada (4.8)
+    roadmap.py        Generación del roadmap
+    llm.py            Componente de IA enchufable (mock determinístico / Anthropic real)
+    orchestrator.py   Orquesta el procesamiento autónomo + validación (5.5)
+  data/              Base de conocimiento semilla (6 marcos + 10 capacidades)
+  api/               API HTTP (Starlette) sobre el núcleo de dominio
+ui/
+  streamlit_app.py  Interfaz de demostración
+tests/               Tests unitarios del núcleo de dominio
+```
 
-## Learn More
+## Decisiones de diseño relevantes
 
-To learn more about Next.js, take a look at the following resources:
+- **Motor determinístico + IA solo para texto**: el cálculo de brechas,
+  cobertura, factores de adecuación, ponderaciones y nivel de adecuación
+  (NAm) es 100% reglas explícitas y reproducibles (ver `app/core/adequacy.py`
+  y `app/core/weighting.py`). El componente de IA (`app/core/llm.py`) se usa
+  únicamente para redactar justificaciones y explicaciones en lenguaje
+  natural — nunca decide un número. Esto responde directamente al riesgo de
+  reproducibilidad (RNF-10) discutido en el apartado 5.1.1 del Capítulo V.
+- **Cliente de IA enchufable**: por defecto se usa `MockLLMClient`, que no
+  hace ninguna llamada de red y no requiere API key — ideal para correr el
+  prototipo y los tests sin configuración. Si definís la variable de entorno
+  `ANTHROPIC_API_KEY`, el sistema usa automáticamente `AnthropicLLMClient`
+  (Claude) para generar los textos explicativos con temperatura 0.
+- **Sin base de datos todavía**: el primer incremento usa un repositorio en
+  memoria (`app/api/store.py`). Es el único punto a reemplazar si se agrega
+  persistencia en un incremento posterior.
+- **Starlette en vez de FastAPI**: se generó en un entorno sin acceso a
+  PyPI y FastAPI no estaba preinstalado; Starlette sí. Ambos son ASGI y el
+  comportamiento HTTP es equivalente — si preferís FastAPI, es un cambio
+  mecánico en `app/api/main.py`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Puesta en marcha
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js/) - your feedback and contributions are welcome!
+```bash
+python3 -m venv .venv
+source .venv/bin/activate   # en Windows: .venv\Scripts\activate
+pip install -r requirements.txt
 
-## Deploy on Vercel
+# Terminal 1: API
+uvicorn app.api.main:app --reload --port 8000
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+# Terminal 2: interfaz de demo
+export API_URL=http://localhost:8000   # en Windows (PowerShell): $env:API_URL="http://localhost:8000"
+streamlit run ui/streamlit_app.py
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/deployment) for more details.
+Para usar el LLM real (Claude) en la capa de explicaciones:
+
+```bash
+export ANTHROPIC_API_KEY=sk-ant-...
+```
+
+## Tests
+
+```bash
+pytest tests/
+```
+
+Si no tenés pytest instalado, hay un runner sin dependencias:
+
+```bash
+python3 tests/run_tests.py
+```
+
+## Estado del prototipo (primer incremento)
+
+Implementado: motor de recomendación completo (brechas, factores de
+adecuación, ponderación, ranking, individual/combinada), roadmap, API REST,
+interfaz de demo, validación del resultado (aprobar/observar/rechazar),
+generación de informe, tests del núcleo de dominio.
+
+Pendiente para incrementos siguientes: persistencia en base de datos,
+autenticación de usuarios y roles (RF-25), gestión administrativa de la
+base de conocimiento de marcos (RF-17 a RF-20, hoy son datos semilla),
+RAG documental real sobre fuentes de los marcos (RF-21, hoy el componente de
+IA no recupera fragmentos de documentos, solo redacta texto), reprocesamiento
+de una evaluación observada con parámetros ajustados.

@@ -1,0 +1,635 @@
+"""
+API del prototipo (Starlette + pydantic para validación de entrada).
+
+Se usa Starlette directamente en lugar de FastAPI por una restricción de red
+del entorno de desarrollo en el que se generó este prototipo (sin acceso a
+PyPI); ambos son ASGI y el comportamiento HTTP es equivalente.
+
+Incremento (acceso, menú modular, organizaciones, evaluaciones con
+guardado parcial): agrega autenticación por token, búsqueda/alta/edición de
+organizaciones con detección de duplicados, y separa la creación de una
+evaluación (borrador) del disparo del motor de recomendación, que sigue
+siendo exactamente el mismo (app/core/orchestrator.procesar_evaluacion, sin
+modificar) y ahora se ejecuta al "finalizar" la evaluación en lugar de al
+crearla.
+"""
+from __future__ import annotations
+
+import json
+import re
+from contextlib import asynccontextmanager
+
+from pydantic import BaseModel, EmailStr, Field, ValidationError, field_validator
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+
+from app.api.serializers import evaluacion_a_dict, organizacion_a_dict, usuario_a_dict
+from app.core.auth import crear_token, hash_password, verificar_password, verificar_token
+from app.core.llm import build_llm_client
+from app.core.models import (
+    ESTADOS_EVALUACION_ACTIVOS,
+    EstadoEvaluacion,
+    Evaluacion,
+    ObjetivoMejora,
+    Organizacion,
+    PrioridadEstrategica,
+    RespuestaRelevamiento,
+    Usuario,
+    AuditEvent,
+    derivar_categoria_tamano,
+    derivar_entorno_legacy,
+    derivar_tamano_legacy,
+)
+from app.core.orchestrator import procesar_evaluacion, validar_evaluacion
+from app.data.capacidades import CAPACIDADES
+from app.data.frameworks import MARCOS
+from app.db.repository import normalizar_texto, store
+from app.db.seed import seed_usuario_demo
+
+_llm_client = build_llm_client()
+
+TOTAL_CAPACIDADES = len(CAPACIDADES)
+
+
+# ---------------------------------------------------------------------------
+# Autenticación (acceso y usuario de demostración)
+# ---------------------------------------------------------------------------
+
+async def require_auth(request: Request) -> Usuario | JSONResponse:
+    """Devuelve el Usuario autenticado, o una respuesta 401 lista para retornar."""
+    header = request.headers.get("authorization", "")
+    if not header.startswith("Bearer "):
+        return JSONResponse({"error": "No autenticado"}, status_code=401)
+    user_id = verificar_token(header[len("Bearer ") :])
+    if not user_id:
+        return JSONResponse({"error": "Sesión inválida o expirada"}, status_code=401)
+    usuario = store.obtener_usuario(user_id)
+    if not usuario or not usuario.activo:
+        return JSONResponse({"error": "Usuario inactivo"}, status_code=401)
+    return usuario
+
+
+class LoginIn(BaseModel):
+    email: str = Field(min_length=1)
+    password: str = Field(min_length=1)
+
+
+async def login(request: Request):
+    body, error = await _body(request, LoginIn)
+    if error:
+        return error
+    usuario = store.obtener_usuario_por_email(body.email.strip().lower())
+    if not usuario or not usuario.activo or not verificar_password(body.password, usuario.password_hash):
+        return JSONResponse({"error": "Credenciales inválidas"}, status_code=401)
+    token = crear_token(usuario.id)
+    return JSONResponse({"token": token, "usuario": usuario_a_dict(usuario)})
+
+
+async def logout(request: Request):
+    # El token es autocontenido (firmado, con expiración): "cerrar sesión"
+    # es responsabilidad del cliente, que descarta el token. No hay estado
+    # de sesión del lado del servidor que invalidar en este incremento.
+    return JSONResponse({"status": "ok"})
+
+
+async def me(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    return JSONResponse(usuario_a_dict(usuario))
+
+
+# ---------------------------------------------------------------------------
+# Esquemas de entrada
+# ---------------------------------------------------------------------------
+
+_RE_EMAIL_SIMPLE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class PrioridadIn(BaseModel):
+    texto: str = Field(min_length=1)
+    orden: int
+    descripcion: str | None = None
+    horizonte: str | None = None  # "corto" | "mediano" | "largo"
+
+    @field_validator("horizonte")
+    @classmethod
+    def _horizonte_valido(cls, v):
+        if v is not None and v not in ("corto", "mediano", "largo"):
+            raise ValueError("horizonte debe ser 'corto', 'mediano' o 'largo'")
+        return v
+
+
+class OrganizacionIn(BaseModel):
+    nombre: str = Field(min_length=1)
+    sector: str = Field(min_length=1)
+    nivel_regulacion: str = "medio"  # "bajo" | "medio" | "alto"
+    pais: str = Field(min_length=1)
+    localidad: str = Field(min_length=1)
+    codigo_postal: str = Field(min_length=1)
+    telefono: str | None = None
+    email: str | None = None
+    entorno_tecnologico_nivel: int = Field(ge=1, le=5, default=2)
+    entorno_tecnologico_descripcion: str | None = None
+    cantidad_personas: int = Field(gt=0)
+    prioridades: list[PrioridadIn] = []
+    confirmar_duplicado: bool = False  # true = el usuario ya vio la advertencia y confirma igual
+
+    @field_validator("email")
+    @classmethod
+    def _email_valido(cls, v):
+        if v and not _RE_EMAIL_SIMPLE.match(v):
+            raise ValueError("email con formato inválido")
+        return v
+
+    @field_validator("prioridades")
+    @classmethod
+    def _prioridades_validas(cls, v):
+        if len(v) > 5:
+            raise ValueError("no se pueden seleccionar más de 5 prioridades estratégicas")
+        for p in v:
+            if p.texto == "otra" and not (p.descripcion and p.descripcion.strip()):
+                raise ValueError("la prioridad 'otra' requiere una descripción")
+        return v
+
+
+class RespuestaIn(BaseModel):
+    capacidad_id: str
+    nivel_actual: int = Field(ge=1, le=5)
+    justificacion: str | None = None
+    evidencia: str | None = None
+    observacion: str | None = None
+
+
+class ObjetivoIn(BaseModel):
+    capacidad_id: str
+    nivel_objetivo: int = Field(ge=1, le=5)
+    justificacion: str | None = None
+
+
+class EvaluacionCrearIn(BaseModel):
+    organizacion_id: str
+
+
+class RespuestasParcialesIn(BaseModel):
+    respuestas: list[RespuestaIn] = []
+    objetivos: list[ObjetivoIn] = []
+
+
+class DuplicadosCheckIn(BaseModel):
+    nombre: str = Field(min_length=1)
+    pais: str = Field(min_length=1)
+    localidad: str = Field(min_length=1)
+
+
+class ValidacionIn(BaseModel):
+    decision: str  # "aprobar" | "observar" | "rechazar"
+    observaciones: str | None = None
+
+
+async def _body(request: Request, modelo):
+    try:
+        data = await request.json()
+        return modelo(**data), None
+    except (json.JSONDecodeError, ValidationError) as exc:
+        return None, JSONResponse({"error": str(exc)}, status_code=422)
+
+
+# ---------------------------------------------------------------------------
+# Catálogos (RF-03, consulta transversal de marcos y capacidades)
+# ---------------------------------------------------------------------------
+
+async def listar_capacidades(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    return JSONResponse(
+        [{"id": c.id, "nombre": c.nombre, "dominio": c.dominio} for c in CAPACIDADES]
+    )
+
+
+async def listar_marcos(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    return JSONResponse(
+        [
+            {
+                "id": m.id,
+                "nombre": m.nombre,
+                "tipo": m.tipo,
+                "descripcion_breve": m.descripcion_breve,
+                "version_vigente": m.version_vigente().version,
+            }
+            for m in MARCOS
+        ]
+    )
+
+
+# ---------------------------------------------------------------------------
+# Organizaciones
+# ---------------------------------------------------------------------------
+
+def _construir_prioridades(entradas: list[PrioridadIn]) -> list[PrioridadEstrategica]:
+    return [
+        PrioridadEstrategica(texto=p.texto, orden=p.orden, descripcion=p.descripcion, horizonte=p.horizonte)
+        for p in entradas
+    ]
+
+
+async def crear_organizacion(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    body, error = await _body(request, OrganizacionIn)
+    if error:
+        return error
+
+    if not body.telefono and not body.email:
+        return JSONResponse({"error": "Se requiere al menos un dato de contacto: teléfono o correo."}, status_code=422)
+
+    if not body.confirmar_duplicado:
+        similares = store.buscar_organizaciones_similares(body.nombre, body.pais, body.localidad)
+        if similares:
+            return JSONResponse(
+                {
+                    "error": "posible_duplicado",
+                    "mensaje": "Ya existe una organización con nombre, país y localidad similares.",
+                    "coincidencias": [organizacion_a_dict(o) for o in similares],
+                },
+                status_code=409,
+            )
+
+    categoria_tamano = derivar_categoria_tamano(body.cantidad_personas)
+    org = Organizacion(
+        nombre=body.nombre,
+        sector=body.sector,
+        tamano=derivar_tamano_legacy(categoria_tamano),
+        nivel_regulacion=body.nivel_regulacion,
+        entorno_tecnologico=derivar_entorno_legacy(body.entorno_tecnologico_nivel),
+        prioridades_estrategicas=[p.texto for p in body.prioridades],
+        pais=body.pais,
+        localidad=body.localidad,
+        codigo_postal=body.codigo_postal,
+        telefono=body.telefono,
+        email=body.email,
+        entorno_tecnologico_nivel=body.entorno_tecnologico_nivel,
+        entorno_tecnologico_descripcion=body.entorno_tecnologico_descripcion,
+        cantidad_personas=body.cantidad_personas,
+        categoria_tamano=categoria_tamano,
+        prioridades=_construir_prioridades(body.prioridades),
+        creado_por=usuario.id,
+    )
+    org = store.crear_organizacion(org)
+    store.registrar_auditoria(AuditEvent(entidad="organizacion", entidad_id=org.id, accion="crear", usuario_id=usuario.id))
+    return JSONResponse(organizacion_a_dict(org), status_code=201)
+
+
+async def editar_organizacion(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    org_id = request.path_params["org_id"]
+    existente = store.obtener_organizacion(org_id)
+    if not existente:
+        return JSONResponse({"error": "organización no encontrada"}, status_code=404)
+
+    body, error = await _body(request, OrganizacionIn)
+    if error:
+        return error
+    if not body.telefono and not body.email:
+        return JSONResponse({"error": "Se requiere al menos un dato de contacto: teléfono o correo."}, status_code=422)
+
+    from datetime import datetime
+
+    categoria_tamano = derivar_categoria_tamano(body.cantidad_personas)
+    org = Organizacion(
+        id=org_id,
+        nombre=body.nombre,
+        sector=body.sector,
+        tamano=derivar_tamano_legacy(categoria_tamano),
+        nivel_regulacion=body.nivel_regulacion,
+        entorno_tecnologico=derivar_entorno_legacy(body.entorno_tecnologico_nivel),
+        prioridades_estrategicas=[p.texto for p in body.prioridades],
+        pais=body.pais,
+        localidad=body.localidad,
+        codigo_postal=body.codigo_postal,
+        telefono=body.telefono,
+        email=body.email,
+        entorno_tecnologico_nivel=body.entorno_tecnologico_nivel,
+        entorno_tecnologico_descripcion=body.entorno_tecnologico_descripcion,
+        cantidad_personas=body.cantidad_personas,
+        categoria_tamano=categoria_tamano,
+        prioridades=_construir_prioridades(body.prioridades),
+        creado_en=existente.creado_en,
+        creado_por=existente.creado_por,
+        actualizado_en=datetime.utcnow(),
+        actualizado_por=usuario.id,
+    )
+    org = store.editar_organizacion(org)
+    store.registrar_auditoria(AuditEvent(entidad="organizacion", entidad_id=org.id, accion="editar", usuario_id=usuario.id))
+    return JSONResponse(organizacion_a_dict(org))
+
+
+async def verificar_duplicados(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    body, error = await _body(request, DuplicadosCheckIn)
+    if error:
+        return error
+    similares = store.buscar_organizaciones_similares(body.nombre, body.pais, body.localidad)
+    return JSONResponse([organizacion_a_dict(o) for o in similares])
+
+
+async def listar_organizaciones(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    qp = request.query_params
+    try:
+        pagina = max(1, int(qp.get("pagina", "1")))
+        tamano_pagina = min(100, max(1, int(qp.get("tamano_pagina", "20"))))
+    except ValueError:
+        return JSONResponse({"error": "pagina/tamano_pagina deben ser numéricos"}, status_code=422)
+
+    orgs, total = store.listar_organizaciones(
+        busqueda=qp.get("busqueda") or None,
+        pais=qp.get("pais") or None,
+        localidad=qp.get("localidad") or None,
+        sector=qp.get("sector") or None,
+        orden=qp.get("orden", "nombre"),
+        pagina=pagina,
+        tamano_pagina=tamano_pagina,
+    )
+    items = []
+    for o in orgs:
+        count = store.contar_evaluaciones_organizacion(o.id)
+        ultima = store.ultima_evaluacion_fecha(o.id)
+        items.append(organizacion_a_dict(o, evaluaciones_count=count, ultima_evaluacion=ultima.isoformat() if ultima else None))
+
+    return JSONResponse({"items": items, "total": total, "pagina": pagina, "tamano_pagina": tamano_pagina})
+
+
+async def obtener_organizacion(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    org = store.obtener_organizacion(request.path_params["org_id"])
+    if not org:
+        return JSONResponse({"error": "organización no encontrada"}, status_code=404)
+    count = store.contar_evaluaciones_organizacion(org.id)
+    ultima = store.ultima_evaluacion_fecha(org.id)
+    return JSONResponse(organizacion_a_dict(org, evaluaciones_count=count, ultima_evaluacion=ultima.isoformat() if ultima else None))
+
+
+async def listar_evaluaciones_de_organizacion(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    org_id = request.path_params["org_id"]
+    if not store.obtener_organizacion(org_id):
+        return JSONResponse({"error": "organización no encontrada"}, status_code=404)
+    evals = store.listar_evaluaciones(organizacion_id=org_id)
+    return JSONResponse([evaluacion_a_dict(e, TOTAL_CAPACIDADES) for e in evals])
+
+
+# ---------------------------------------------------------------------------
+# Evaluaciones: crear (borrador) -> guardar parcial -> finalizar (motor)
+# ---------------------------------------------------------------------------
+
+async def crear_evaluacion(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    body, error = await _body(request, EvaluacionCrearIn)
+    if error:
+        return error
+
+    org = store.obtener_organizacion(body.organizacion_id)
+    if not org:
+        return JSONResponse({"error": "organización no encontrada"}, status_code=404)
+
+    activa = store.evaluacion_activa_de_organizacion(org.id)
+    if activa:
+        return JSONResponse(
+            {
+                "error": "evaluacion_activa_existente",
+                "mensaje": "Ya existe una evaluación incompleta para esta organización. Continuala en vez de crear una nueva.",
+                "evaluacion": evaluacion_a_dict(activa, TOTAL_CAPACIDADES),
+            },
+            status_code=409,
+        )
+
+    ev = Evaluacion(organizacion_id=org.id, creado_por=usuario.id)
+    ev = store.crear_evaluacion(ev)
+    store.registrar_auditoria(AuditEvent(entidad="evaluacion", entidad_id=ev.id, accion="crear", usuario_id=usuario.id))
+    return JSONResponse(evaluacion_a_dict(ev, TOTAL_CAPACIDADES), status_code=201)
+
+
+async def guardar_respuestas_parciales(request: Request):
+    """Guardado parcial (punto 7): permite dejar la evaluación a medias y continuarla después."""
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    ev_id = request.path_params["ev_id"]
+    ev = store.obtener_evaluacion(ev_id)
+    if not ev:
+        return JSONResponse({"error": "evaluación no encontrada"}, status_code=404)
+    if ev.estado.value not in ESTADOS_EVALUACION_ACTIVOS:
+        return JSONResponse({"error": "la evaluación ya fue finalizada; no admite más cambios"}, status_code=409)
+
+    body, error = await _body(request, RespuestasParcialesIn)
+    if error:
+        return error
+
+    objetivos_por_cap = {o.capacidad_id: o.nivel_objetivo for o in body.objetivos}
+    for r in body.respuestas:
+        if r.capacidad_id in objetivos_por_cap and objetivos_por_cap[r.capacidad_id] < r.nivel_actual:
+            return JSONResponse(
+                {
+                    "error": "objetivo_menor_a_actual",
+                    "mensaje": f"En '{r.capacidad_id}' el nivel objetivo no puede ser menor que el nivel actual.",
+                },
+                status_code=422,
+            )
+
+    respuestas = [
+        RespuestaRelevamiento(
+            capacidad_id=r.capacidad_id,
+            nivel_actual=r.nivel_actual,
+            justificacion=r.justificacion,
+            evidencia=r.evidencia,
+            observacion=r.observacion,
+        )
+        for r in body.respuestas
+    ]
+    objetivos = [
+        ObjetivoMejora(capacidad_id=o.capacidad_id, nivel_objetivo=o.nivel_objetivo, justificacion=o.justificacion)
+        for o in body.objetivos
+    ]
+    ev = store.guardar_respuestas_parciales(ev_id, respuestas, objetivos, usuario.id)
+    store.registrar_auditoria(AuditEvent(entidad="evaluacion", entidad_id=ev.id, accion="editar", usuario_id=usuario.id))
+    return JSONResponse(evaluacion_a_dict(ev, TOTAL_CAPACIDADES))
+
+
+async def finalizar_evaluacion(request: Request):
+    """Dispara el motor de recomendación (procesar_evaluacion, sin modificar)."""
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    ev_id = request.path_params["ev_id"]
+    ev = store.obtener_evaluacion(ev_id)
+    if not ev:
+        return JSONResponse({"error": "evaluación no encontrada"}, status_code=404)
+    if ev.estado.value not in ESTADOS_EVALUACION_ACTIVOS:
+        return JSONResponse({"error": "la evaluación ya fue finalizada"}, status_code=409)
+
+    ids_capacidades = {c.id for c in CAPACIDADES}
+    respondidas = {r.capacidad_id for r in ev.respuestas}
+    con_objetivo = {o.capacidad_id for o in ev.objetivos}
+    faltantes = sorted(ids_capacidades - (respondidas & con_objetivo))
+    if faltantes:
+        return JSONResponse(
+            {
+                "error": "evaluacion_incompleta",
+                "mensaje": "Faltan capacidades por completar (nivel actual y objetivo).",
+                "capacidades_incompletas": faltantes,
+            },
+            status_code=422,
+        )
+
+    objetivos_por_cap = {o.capacidad_id: o.nivel_objetivo for o in ev.objetivos}
+    invalidas = [r.capacidad_id for r in ev.respuestas if objetivos_por_cap[r.capacidad_id] < r.nivel_actual]
+    if invalidas:
+        return JSONResponse(
+            {
+                "error": "objetivo_menor_a_actual",
+                "mensaje": "El nivel objetivo no puede ser menor que el nivel actual.",
+                "capacidades": invalidas,
+            },
+            status_code=422,
+        )
+
+    org = store.obtener_organizacion(ev.organizacion_id)
+    if not org:
+        return JSONResponse({"error": "organización no encontrada"}, status_code=404)
+
+    # Procesamiento autónomo e ininterrumpido (5.5) — función sin modificar.
+    ev = procesar_evaluacion(ev, org, _llm_client)
+    ev.contexto = organizacion_a_dict(org)
+    ev.actualizado_por = usuario.id
+    ev = store.guardar_resultado_evaluacion(ev)
+    store.registrar_auditoria(AuditEvent(entidad="evaluacion", entidad_id=ev.id, accion="finalizar", usuario_id=usuario.id))
+
+    return JSONResponse(evaluacion_a_dict(ev, TOTAL_CAPACIDADES))
+
+
+async def listar_evaluaciones(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    qp = request.query_params
+    evals = store.listar_evaluaciones(
+        organizacion_id=qp.get("organizacion_id") or None,
+        estado=qp.get("estado") or None,
+        responsable=qp.get("responsable") or None,
+    )
+    items = []
+    for e in evals:
+        org = store.obtener_organizacion(e.organizacion_id)
+        d = evaluacion_a_dict(e, TOTAL_CAPACIDADES)
+        d["organizacion_nombre"] = org.nombre if org else None
+        items.append(d)
+    return JSONResponse(items)
+
+
+async def obtener_evaluacion(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    ev = store.obtener_evaluacion(request.path_params["ev_id"])
+    if not ev:
+        return JSONResponse({"error": "evaluación no encontrada"}, status_code=404)
+    return JSONResponse(evaluacion_a_dict(ev, TOTAL_CAPACIDADES))
+
+
+async def validar_evaluacion_endpoint(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    ev = store.obtener_evaluacion(request.path_params["ev_id"])
+    if not ev:
+        return JSONResponse({"error": "evaluación no encontrada"}, status_code=404)
+
+    body, error = await _body(request, ValidacionIn)
+    if error:
+        return error
+
+    try:
+        ev = validar_evaluacion(ev, body.decision, body.observaciones)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=409)
+
+    ev = store.guardar_validacion_evaluacion(ev)
+    store.registrar_auditoria(AuditEvent(entidad="evaluacion", entidad_id=ev.id, accion="validar", usuario_id=usuario.id, detalle=body.decision))
+    return JSONResponse(evaluacion_a_dict(ev, TOTAL_CAPACIDADES))
+
+
+async def generar_informe(request: Request):
+    """RF-16: informe disponible únicamente sobre una evaluación aprobada."""
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    ev = store.obtener_evaluacion(request.path_params["ev_id"])
+    if not ev:
+        return JSONResponse({"error": "evaluación no encontrada"}, status_code=404)
+    if ev.estado != EstadoEvaluacion.APROBADO:
+        return JSONResponse(
+            {"error": "el informe solo puede generarse sobre una evaluación aprobada"},
+            status_code=409,
+        )
+    org = store.obtener_organizacion(ev.organizacion_id)
+    return JSONResponse(
+        {
+            "organizacion": organizacion_a_dict(org),
+            "evaluacion": evaluacion_a_dict(ev, TOTAL_CAPACIDADES),
+        }
+    )
+
+
+async def healthcheck(request: Request):
+    return JSONResponse({"status": "ok"})
+
+
+@asynccontextmanager
+async def lifespan(app: Starlette):
+    seed_usuario_demo()
+    yield
+
+
+routes = [
+    Route("/health", healthcheck),
+    Route("/auth/login", login, methods=["POST"]),
+    Route("/auth/logout", logout, methods=["POST"]),
+    Route("/auth/me", me, methods=["GET"]),
+    Route("/capacidades", listar_capacidades),
+    Route("/marcos", listar_marcos),
+    Route("/organizaciones", crear_organizacion, methods=["POST"]),
+    Route("/organizaciones", listar_organizaciones, methods=["GET"]),
+    Route("/organizaciones/duplicados", verificar_duplicados, methods=["POST"]),
+    Route("/organizaciones/{org_id}", obtener_organizacion, methods=["GET"]),
+    Route("/organizaciones/{org_id}", editar_organizacion, methods=["PUT"]),
+    Route("/organizaciones/{org_id}/evaluaciones", listar_evaluaciones_de_organizacion, methods=["GET"]),
+    Route("/evaluaciones", crear_evaluacion, methods=["POST"]),
+    Route("/evaluaciones", listar_evaluaciones, methods=["GET"]),
+    Route("/evaluaciones/{ev_id}", obtener_evaluacion, methods=["GET"]),
+    Route("/evaluaciones/{ev_id}/respuestas", guardar_respuestas_parciales, methods=["PATCH"]),
+    Route("/evaluaciones/{ev_id}/finalizar", finalizar_evaluacion, methods=["POST"]),
+    Route("/evaluaciones/{ev_id}/validar", validar_evaluacion_endpoint, methods=["POST"]),
+    Route("/evaluaciones/{ev_id}/informe", generar_informe, methods=["GET"]),
+]
+
+app = Starlette(debug=False, routes=routes, lifespan=lifespan)

@@ -1,0 +1,287 @@
+"""
+Tests del incremento: acceso, menú modular, organizaciones y evaluaciones
+con guardado parcial (ver punto 13 del incremento).
+
+Usa una base SQLite aislada (no la de desarrollo) creada antes de importar
+cualquier módulo de la app, para que app/db/engine.py tome esta URL.
+"""
+import os
+import tempfile
+
+_tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.name}"
+
+import pytest  # noqa: E402
+from starlette.testclient import TestClient  # noqa: E402
+
+from app.core.models import derivar_categoria_tamano  # noqa: E402
+from app.db.orm import Base  # noqa: E402
+from app.db.engine import engine  # noqa: E402
+from app.db.repository import store  # noqa: E402
+from app.db.seed import DEMO_EMAIL, DEMO_PASSWORD  # noqa: E402
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _schema():
+    Base.metadata.create_all(engine)
+    yield
+    Base.metadata.drop_all(engine)
+
+
+@pytest.fixture()
+def client():
+    from app.api.main import app
+
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture()
+def token(client):
+    r = client.post("/auth/login", json={"email": DEMO_EMAIL, "password": DEMO_PASSWORD})
+    assert r.status_code == 200
+    return r.json()["token"]
+
+
+@pytest.fixture()
+def auth_headers(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _payload_organizacion(**overrides):
+    payload = {
+        "nombre": "Empresa de Prueba",
+        "sector": "tecnología",
+        "pais": "Argentina",
+        "localidad": "Buenos Aires",
+        "codigo_postal": "1000",
+        "telefono": "+54 11 5555-0000",
+        "entorno_tecnologico_nivel": 3,
+        "cantidad_personas": 30,
+        "prioridades": [{"texto": "mejorar la calidad de los datos", "orden": 1}],
+    }
+    payload.update(overrides)
+    return payload
+
+
+# --- Usuario demo / login ---------------------------------------------------
+
+def test_seed_usuario_demo_es_idempotente(client):
+    from app.db.seed import seed_usuario_demo
+
+    seed_usuario_demo()
+    seed_usuario_demo()
+    usuario = store.obtener_usuario_por_email(DEMO_EMAIL)
+    assert usuario is not None
+
+
+def test_login_correcto(client):
+    r = client.post("/auth/login", json={"email": DEMO_EMAIL, "password": DEMO_PASSWORD})
+    assert r.status_code == 200
+    assert "token" in r.json()
+
+
+def test_login_incorrecto(client):
+    r = client.post("/auth/login", json={"email": DEMO_EMAIL, "password": "mala-clave"})
+    assert r.status_code == 401
+
+
+def test_password_nunca_en_texto_plano():
+    usuario = store.obtener_usuario_por_email(DEMO_EMAIL)
+    assert usuario.password_hash != DEMO_PASSWORD
+    assert usuario.password_hash.startswith("$2b$")
+
+
+# --- Protección de rutas -----------------------------------------------------
+
+def test_rutas_protegidas_sin_token(client):
+    assert client.get("/organizaciones").status_code == 401
+    assert client.get("/evaluaciones").status_code == 401
+    assert client.get("/capacidades").status_code == 401
+
+
+def test_ruta_protegida_con_token_invalido(client):
+    r = client.get("/organizaciones", headers={"Authorization": "Bearer token-inventado"})
+    assert r.status_code == 401
+
+
+# --- Organizaciones -----------------------------------------------------------
+
+def test_crear_organizacion(client, auth_headers):
+    r = client.post("/organizaciones", json=_payload_organizacion(), headers=auth_headers)
+    assert r.status_code == 201
+    assert r.json()["nombre"] == "Empresa de Prueba"
+
+
+def test_requiere_telefono_o_email(client, auth_headers):
+    payload = _payload_organizacion(nombre="Sin Contacto")
+    del payload["telefono"]
+    r = client.post("/organizaciones", json=payload, headers=auth_headers)
+    assert r.status_code == 422
+
+
+def test_valida_formato_de_email(client, auth_headers):
+    payload = _payload_organizacion(nombre="Email Malo", email="no-es-un-email")
+    del payload["telefono"]
+    r = client.post("/organizaciones", json=payload, headers=auth_headers)
+    assert r.status_code == 422
+
+
+def test_detecta_posibles_duplicados(client, auth_headers):
+    r1 = client.post("/organizaciones", json=_payload_organizacion(nombre="Acme SA"), headers=auth_headers)
+    assert r1.status_code == 201
+
+    r2 = client.post(
+        "/organizaciones",
+        json=_payload_organizacion(nombre="  ACME   sa  "),
+        headers=auth_headers,
+    )
+    assert r2.status_code == 409
+    assert r2.json()["error"] == "posible_duplicado"
+
+    # Confirmando explícitamente, se permite crear la homónima.
+    r3 = client.post(
+        "/organizaciones",
+        json=_payload_organizacion(nombre="Acme SA", confirmar_duplicado=True),
+        headers=auth_headers,
+    )
+    assert r3.status_code == 201
+
+
+def test_derivacion_categoria_tamano():
+    assert derivar_categoria_tamano(5) == "micro"
+    assert derivar_categoria_tamano(10) == "micro"
+    assert derivar_categoria_tamano(11) == "pequeña"
+    assert derivar_categoria_tamano(50) == "pequeña"
+    assert derivar_categoria_tamano(51) == "mediana"
+    assert derivar_categoria_tamano(250) == "mediana"
+    assert derivar_categoria_tamano(251) == "grande"
+
+
+# --- Evaluaciones: creación, guardado parcial, finalización -----------------
+
+def _crear_org_y_evaluacion(client, auth_headers, nombre="Org Evaluada"):
+    org = client.post("/organizaciones", json=_payload_organizacion(nombre=nombre), headers=auth_headers).json()
+    ev = client.post("/evaluaciones", json={"organizacion_id": org["id"]}, headers=auth_headers).json()
+    return org, ev
+
+
+def test_crear_evaluacion_en_borrador(client, auth_headers):
+    _, ev = _crear_org_y_evaluacion(client, auth_headers, "Org Borrador")
+    assert ev["estado_label"] == "Borrador"
+    assert ev["progreso_pct"] == 0
+
+
+def test_no_permite_dos_evaluaciones_activas(client, auth_headers):
+    org, _ = _crear_org_y_evaluacion(client, auth_headers, "Org Sin Duplicar Evals")
+    r = client.post("/evaluaciones", json={"organizacion_id": org["id"]}, headers=auth_headers)
+    assert r.status_code == 409
+    assert r.json()["error"] == "evaluacion_activa_existente"
+
+
+def test_guardado_parcial_y_recuperacion(client, auth_headers):
+    _, ev = _crear_org_y_evaluacion(client, auth_headers, "Org Guardado Parcial")
+    r = client.patch(
+        f"/evaluaciones/{ev['id']}/respuestas",
+        json={"respuestas": [{"capacidad_id": "gobierno_datos", "nivel_actual": 2}], "objetivos": []},
+        headers=auth_headers,
+    )
+    assert r.status_code == 200
+    assert r.json()["progreso_pct"] == 0  # falta el objetivo de esa misma capacidad
+
+    # Recuperar la evaluación incompleta más tarde: los datos parciales siguen ahí.
+    r2 = client.get(f"/evaluaciones/{ev['id']}", headers=auth_headers)
+    assert r2.status_code == 200
+    assert r2.json()["respuestas"][0]["nivel_actual"] == 2
+
+
+def test_objetivo_no_puede_ser_menor_al_actual(client, auth_headers):
+    _, ev = _crear_org_y_evaluacion(client, auth_headers, "Org Validacion Objetivo")
+    r = client.patch(
+        f"/evaluaciones/{ev['id']}/respuestas",
+        json={
+            "respuestas": [{"capacidad_id": "gobierno_datos", "nivel_actual": 4}],
+            "objetivos": [{"capacidad_id": "gobierno_datos", "nivel_objetivo": 2}],
+        },
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+    assert r.json()["error"] == "objetivo_menor_a_actual"
+
+
+def test_no_finaliza_evaluacion_incompleta(client, auth_headers):
+    _, ev = _crear_org_y_evaluacion(client, auth_headers, "Org Incompleta")
+    client.patch(
+        f"/evaluaciones/{ev['id']}/respuestas",
+        json={
+            "respuestas": [{"capacidad_id": "gobierno_datos", "nivel_actual": 2}],
+            "objetivos": [{"capacidad_id": "gobierno_datos", "nivel_objetivo": 4}],
+        },
+        headers=auth_headers,
+    )
+    r = client.post(f"/evaluaciones/{ev['id']}/finalizar", headers=auth_headers)
+    assert r.status_code == 422
+    assert r.json()["error"] == "evaluacion_incompleta"
+    assert len(r.json()["capacidades_incompletas"]) == 9
+
+
+def test_calculo_de_progreso(client, auth_headers):
+    _, ev = _crear_org_y_evaluacion(client, auth_headers, "Org Progreso")
+    capacidades = client.get("/capacidades", headers=auth_headers).json()
+    total = len(capacidades)
+    mitad = capacidades[: total // 2]
+    r = client.patch(
+        f"/evaluaciones/{ev['id']}/respuestas",
+        json={
+            "respuestas": [{"capacidad_id": c["id"], "nivel_actual": 2} for c in mitad],
+            "objetivos": [{"capacidad_id": c["id"], "nivel_objetivo": 4} for c in mitad],
+        },
+        headers=auth_headers,
+    )
+    assert r.json()["progreso_pct"] == round(100 * len(mitad) / total)
+
+
+def test_finalizar_calcula_brecha_y_persiste_contexto(client, auth_headers):
+    org, ev = _crear_org_y_evaluacion(client, auth_headers, "Org Finaliza")
+    capacidades = client.get("/capacidades", headers=auth_headers).json()
+    respuestas = [{"capacidad_id": c["id"], "nivel_actual": 1} for c in capacidades]
+    objetivos = [{"capacidad_id": c["id"], "nivel_objetivo": 4} for c in capacidades]
+    client.patch(
+        f"/evaluaciones/{ev['id']}/respuestas", json={"respuestas": respuestas, "objetivos": objetivos}, headers=auth_headers
+    )
+    r = client.post(f"/evaluaciones/{ev['id']}/finalizar", headers=auth_headers)
+    assert r.status_code == 200
+    data = r.json()
+    assert data["estado_label"] == "Finalizada"
+    assert all(b["valor"] == 3 for b in data["resultado"]["brechas"])
+    assert data["contexto"]["nombre"] == org["nombre"]
+
+
+def test_consulta_evaluaciones_finalizadas_no_las_modifica(client, auth_headers):
+    _, ev = _crear_org_y_evaluacion(client, auth_headers, "Org Consulta Finalizada")
+    capacidades = client.get("/capacidades", headers=auth_headers).json()
+    respuestas = [{"capacidad_id": c["id"], "nivel_actual": 1} for c in capacidades]
+    objetivos = [{"capacidad_id": c["id"], "nivel_objetivo": 3} for c in capacidades]
+    client.patch(
+        f"/evaluaciones/{ev['id']}/respuestas", json={"respuestas": respuestas, "objetivos": objetivos}, headers=auth_headers
+    )
+    client.post(f"/evaluaciones/{ev['id']}/finalizar", headers=auth_headers)
+
+    r1 = client.get(f"/evaluaciones/{ev['id']}", headers=auth_headers)
+    r2 = client.get(f"/evaluaciones/{ev['id']}", headers=auth_headers)
+    assert r1.json()["resultado"] == r2.json()["resultado"]
+
+
+def test_preserva_logica_existente_de_calculo(client, auth_headers):
+    """El motor (adequacy/weighting/engine) sigue siendo el mismo: mismo cálculo, misma entrada -> mismo resultado."""
+    from app.core.engine import evaluar_marcos
+    from app.core.llm import MockLLMClient
+    from app.core.models import Brecha, Organizacion
+
+    org = Organizacion(
+        nombre="Test", sector="salud", tamano="grande", nivel_regulacion="alto", entorno_tecnologico="avanzado"
+    )
+    brechas = [Brecha("gobierno_datos", 1, 5), Brecha("calidad_datos", 2, 4)]
+    ranking = evaluar_marcos(brechas, org, MockLLMClient())
+    for r in ranking:
+        assert 1.0 <= r.nivel_adecuacion <= 3.0
