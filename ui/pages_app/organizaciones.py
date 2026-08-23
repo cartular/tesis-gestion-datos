@@ -10,6 +10,7 @@ from ui.common import (
     api,
     api_ok,
 )
+from ui.theme import tag_estado
 
 
 def _volver(vista="inicial"):
@@ -367,7 +368,7 @@ def _render_perfil():
             with st.container(border=True):
                 c1, c2, c3 = st.columns([2, 2, 1])
                 with c1:
-                    st.write(f"**{ev['id']}** — {ev['estado_label']}")
+                    st.markdown(f"**{ev['id']}**  {tag_estado(ev['estado_label'])}", unsafe_allow_html=True)
                 with c2:
                     st.write(f"Progreso: {ev['progreso_pct']}% · creada {ev['creado_en'][:10]}")
                 with c3:

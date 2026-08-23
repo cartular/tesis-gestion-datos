@@ -4,6 +4,7 @@ from datetime import datetime
 import streamlit as st
 
 from ui.common import NIVEL_MADUREZ_DESCRIPCIONES, NIVEL_MADUREZ_LABELS, api, api_ok
+from ui.theme import tag_estado
 
 
 def _volver(vista="listado"):
@@ -48,7 +49,10 @@ def _render_listado():
         with st.container(border=True):
             c1, c2, c3 = st.columns([2, 2, 1])
             with c1:
-                st.markdown(f"**{ev.get('organizacion_nombre', ev['organizacion_id'])}**  \n{ev['estado_label']}")
+                st.markdown(
+                    f"**{ev.get('organizacion_nombre', ev['organizacion_id'])}**  \n{tag_estado(ev['estado_label'])}",
+                    unsafe_allow_html=True,
+                )
             with c2:
                 actualizado = ev["actualizado_en"] or ev["creado_en"]
                 st.write(f"Progreso: {ev['progreso_pct']}% · última modificación: {actualizado[:10]}")
@@ -219,7 +223,7 @@ def _render_formulario_evaluacion(ev, capacidades):
 
 def _render_resultado_evaluacion(ev, org):
     resultado = ev["resultado"]
-    st.subheader(f"Estado: {ev['estado_label']}")
+    st.markdown(f"### Estado: {tag_estado(ev['estado_label'])}", unsafe_allow_html=True)
 
     if not resultado:
         st.warning("Esta evaluación no tiene un resultado consolidado todavía.")

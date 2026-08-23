@@ -67,7 +67,7 @@ def test_sin_sesion_muestra_login(api_url):
     at = _app(api_url)
     at.run()
     assert at.exception.__len__() == 0
-    assert at.title[0].value == "Sistema de apoyo a la selección de marcos de gestión de datos"
+    assert any("Iniciar sesión" in m.value for m in at.markdown)
     # No debe mostrarse ningún módulo interno sin autenticar.
     assert not any(b.key == "nav_organizaciones" for b in at.button)
 
@@ -77,7 +77,7 @@ def test_login_incorrecto_muestra_error(api_url):
     at.run()
     email = [ti for ti in at.text_input if "Correo" in ti.label][0]
     pw = [ti for ti in at.text_input if "Contraseña" in ti.label][0]
-    btn = [b for b in at.button if b.label == "Iniciar sesión"][0]
+    btn = [b for b in at.button if b.label == "Ingresar"][0]
     email.set_value("demo@tesis.local")
     pw.set_value("clave-incorrecta")
     btn.click()
@@ -91,13 +91,13 @@ def test_login_correcto_muestra_menu(api_url):
     at.run()
     email = [ti for ti in at.text_input if "Correo" in ti.label][0]
     pw = [ti for ti in at.text_input if "Contraseña" in ti.label][0]
-    btn = [b for b in at.button if b.label == "Iniciar sesión"][0]
+    btn = [b for b in at.button if b.label == "Ingresar"][0]
     email.set_value("demo@tesis.local")
     pw.set_value("Demo123!")
     btn.click()
     at.run()
     assert at.exception.__len__() == 0
-    assert at.title[0].value == "Menú principal"
+    assert "Buen día" in at.title[0].value
     assert "token" in at.session_state
 
 

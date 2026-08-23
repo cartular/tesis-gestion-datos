@@ -1,0 +1,9 @@
+# Tema visual (incremento: recoloreado en tonos azules a partir del
+# sistema de diseño "Organic" exportado desde Claude Design — ver
+# ui/theme.py para la paleta completa y el CSS inyectado).
+[theme]
+primaryColor = "#2F5FD6"
+backgroundColor = "#F2F5FB"
+secondaryBackgroundColor = "#E4EAF6"
+textColor = "#10192B"
+font = "sans serif"

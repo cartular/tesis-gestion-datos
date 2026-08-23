@@ -27,8 +27,10 @@ import streamlit as st
 
 from ui.common import esta_autenticado, sidebar_usuario
 from ui.pages_app import ajustes, evaluaciones, login, marcos, menu, organizaciones
+from ui.theme import inyectar_tema
 
 st.set_page_config(page_title="Selección de marcos de gestión de datos", layout="wide")
+inyectar_tema()
 
 # --- Protección de rutas internas: sin sesión válida, solo se ve el login ---
 # (la limpieza de estado de navegación al cerrar sesión vive en
@@ -40,11 +42,11 @@ if not esta_autenticado():
     st.stop()
 
 PAGINAS = {
-    "menu": ("Menú principal", menu),
-    "organizaciones": ("Organizaciones", organizaciones),
-    "evaluaciones": ("Evaluaciones", evaluaciones),
-    "marcos": ("Marcos", marcos),
-    "ajustes": ("Ajustes", ajustes),
+    "menu": ("Menú principal", "🔳", menu),
+    "organizaciones": ("Organizaciones", "🏢", organizaciones),
+    "evaluaciones": ("Evaluaciones", "📋", evaluaciones),
+    "marcos": ("Marcos", "📚", marcos),
+    "ajustes": ("Ajustes", "⚙️", ajustes),
 }
 
 pagina_activa = st.session_state.get("pagina_activa", "menu")
@@ -52,10 +54,16 @@ if pagina_activa not in PAGINAS:
     pagina_activa = "menu"
 
 with st.sidebar:
-    st.markdown("### Navegación")
-    for clave, (etiqueta, _) in PAGINAS.items():
+    st.markdown(
+        "<div style='display:flex; align-items:center; gap:10px; padding:4px 4px 18px;'>"
+        "<div style='width:30px; height:30px; border-radius:50%; background:var(--color-accent);'></div>"
+        "<span style='font-family:var(--font-heading); font-weight:600; font-size:16px;'>Marcos de datos</span>"
+        "</div>",
+        unsafe_allow_html=True,
+    )
+    for clave, (etiqueta, emoji, _) in PAGINAS.items():
         tipo = "primary" if clave == pagina_activa else "secondary"
-        if st.button(etiqueta, key=f"nav_{clave}", use_container_width=True, type=tipo):
+        if st.button(f"{emoji}  {etiqueta}", key=f"nav_{clave}", use_container_width=True, type=tipo):
             st.session_state["pagina_activa"] = clave
             # Al cambiar de módulo desde el menú lateral, cada módulo vuelve
             # a su vista inicial (no a un sub-estado que haya quedado abierto).
@@ -67,5 +75,5 @@ with st.sidebar:
 
 st.query_params["pagina"] = pagina_activa
 
-_, modulo = PAGINAS[pagina_activa]
+_, _, modulo = PAGINAS[pagina_activa]
 modulo.render()
