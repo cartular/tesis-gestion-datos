@@ -69,10 +69,21 @@ python3 -m venv .venv
 source .venv/bin/activate   # en Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
-# Terminal 1: API
-uvicorn app.api.main:app --reload --port 8000
+# Migraciones (crea/actualiza la base SQLite local)
+alembic upgrade head
 
-# Terminal 2: interfaz de demo
+# API + interfaz web (una sola terminal): el frontend en web/ se sirve
+# desde el mismo servidor, en http://localhost:8000/
+uvicorn app.api.main:app --reload --port 8000
+```
+
+La interfaz principal es la que está en `web/` (HTML/CSS/JS sin build step,
+fiel al mockup "Herramienta de Marcos"): se abre sola al entrar a
+`http://localhost:8000/`. La interfaz previa en Streamlit se conserva en
+`ui/` y sigue funcionando igual que antes, como alternativa:
+
+```bash
+# Terminal aparte, con la API ya corriendo
 export API_URL=http://localhost:8000   # en Windows (PowerShell): $env:API_URL="http://localhost:8000"
 streamlit run ui/streamlit_app.py
 ```

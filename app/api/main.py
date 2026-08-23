@@ -20,10 +20,13 @@ import re
 from contextlib import asynccontextmanager
 
 from pydantic import BaseModel, EmailStr, Field, ValidationError, field_validator
+from pathlib import Path
+
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
-from starlette.routing import Route
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
 from app.api.serializers import evaluacion_a_dict, organizacion_a_dict, usuario_a_dict
 from app.core.auth import crear_token, hash_password, verificar_password, verificar_token
@@ -214,18 +217,22 @@ async def listar_marcos(request: Request):
     usuario = await require_auth(request)
     if isinstance(usuario, JSONResponse):
         return usuario
-    return JSONResponse(
-        [
+    items = []
+    for m in MARCOS:
+        v = m.version_vigente()
+        items.append(
             {
                 "id": m.id,
                 "nombre": m.nombre,
                 "tipo": m.tipo,
                 "descripcion_breve": m.descripcion_breve,
-                "version_vigente": m.version_vigente().version,
+                "version_vigente": v.version,
+                "complejidad_adopcion": v.perfil_adopcion.complejidad_adopcion,
+                "aplicable_pyme": v.perfil_adopcion.aplicable_pyme,
+                "permite_certificacion": v.perfil_adopcion.permite_certificacion,
             }
-            for m in MARCOS
-        ]
-    )
+        )
+    return JSONResponse(items)
 
 
 # ---------------------------------------------------------------------------
@@ -631,5 +638,12 @@ routes = [
     Route("/evaluaciones/{ev_id}/validar", validar_evaluacion_endpoint, methods=["POST"]),
     Route("/evaluaciones/{ev_id}/informe", generar_informe, methods=["GET"]),
 ]
+
+_WEB_DIR = Path(__file__).resolve().parent.parent.parent / "web"
+if _WEB_DIR.is_dir():
+    # Frontend estático (HTML/CSS/JS fiel al mockup, sin build step) servido
+    # desde el mismo origen que la API: se monta al final de la lista de
+    # rutas para que nunca haga sombra a los endpoints /auth, /organizaciones, etc.
+    routes.append(Mount("/", app=StaticFiles(directory=str(_WEB_DIR), html=True), name="web"))
 
 app = Starlette(debug=False, routes=routes, lifespan=lifespan)
