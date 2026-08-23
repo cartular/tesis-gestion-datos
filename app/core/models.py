@@ -59,6 +59,24 @@ class EstadoEvaluacion(str, Enum):
     RECHAZADO = "rechazado"
 
 
+# Equivalencia visual en español (incremento: gestión de evaluaciones) entre
+# los estados detallados ya existentes (que se conservan sin cambios, 5.5) y
+# los tres estados mínimos pedidos: Borrador / En progreso / Finalizada.
+ESTADO_EVALUACION_LABEL: dict[str, str] = {
+    EstadoEvaluacion.REGISTRO_INFORMACION.value: "Borrador",
+    EstadoEvaluacion.PROCESANDO.value: "En progreso",
+    EstadoEvaluacion.PENDIENTE_VALIDACION.value: "Finalizada",
+    EstadoEvaluacion.APROBADO.value: "Finalizada",
+    EstadoEvaluacion.OBSERVADO_REPROCESO.value: "En progreso",
+    EstadoEvaluacion.RECHAZADO.value: "Finalizada",
+}
+
+ESTADOS_EVALUACION_ACTIVOS = {
+    EstadoEvaluacion.REGISTRO_INFORMACION.value,
+    EstadoEvaluacion.OBSERVADO_REPROCESO.value,
+}
+
+
 # Factores de adecuación definidos en 4.7
 FACTORES_ADECUACION = [
     "funcional",
@@ -74,17 +92,181 @@ NIVEL_MADUREZ_MAX = 5
 
 
 # ---------------------------------------------------------------------------
+# Usuarios y acceso (incremento: acceso y menú principal)
+# ---------------------------------------------------------------------------
+
+class RolUsuario(str, Enum):
+    CONSULTANT = "CONSULTANT"
+    ADMIN = "ADMIN"
+
+
+@dataclass
+class Usuario:
+    email: str
+    nombre: str
+    password_hash: str
+    rol: RolUsuario = RolUsuario.CONSULTANT
+    activo: bool = True
+    id: str = field(default_factory=_new_id)
+    creado_en: datetime = field(default_factory=datetime.utcnow)
+
+
+# ---------------------------------------------------------------------------
 # Organización
 # ---------------------------------------------------------------------------
 
+# Umbrales de categoría de tamaño (configurables). Se aplican una sola vez al
+# registrar/editar la organización y el resultado (categoria_tamano) queda
+# grabado en el registro: cambiar estos umbrales después no reescribe
+# organizaciones ni evaluaciones ya existentes.
+UMBRALES_CATEGORIA_TAMANO: list[tuple[int, str]] = [
+    (10, "micro"),
+    (50, "pequeña"),
+    (250, "mediana"),
+]
+CATEGORIA_TAMANO_DEFAULT = "grande"
+
+# Descriptores de la escala de entorno tecnológico (apartado 3, "Entorno
+# tecnológico" del incremento). Escala ordinal de complejidad/consolidación
+# tecnológica: no es una medición exacta ni sustituye el relevamiento
+# profesional.
+ENTORNO_TECNOLOGICO_LABELS: dict[int, str] = {
+    1: "1 - Inicial",
+    2: "2 - Básico",
+    3: "3 - Estandarizado",
+    4: "4 - Integrado",
+    5: "5 - Avanzado",
+}
+ENTORNO_TECNOLOGICO_DESCRIPCIONES: dict[int, str] = {
+    1: "Predominan tareas manuales, archivos aislados y herramientas sin integración.",
+    2: "Existen sistemas digitales, pero funcionan de forma fragmentada y con integraciones limitadas.",
+    3: "Los sistemas principales están identificados, existen procedimientos definidos y algunas integraciones estables.",
+    4: "Existe interoperabilidad entre sistemas, automatización relevante, controles consistentes y una arquitectura tecnológica gestionada.",
+    5: "Existe una plataforma tecnológica escalable, automatización extensa, monitoreo, integración gobernada y capacidades avanzadas de datos o analítica.",
+}
+
+HORIZONTES_PRIORIDAD = ["corto", "mediano", "largo"]
+
+PRIORIDADES_ESTRATEGICAS_CATALOGO = [
+    "mejorar la calidad de los datos",
+    "fortalecer la gobernanza",
+    "asegurar el cumplimiento normativo",
+    "mejorar la seguridad y privacidad",
+    "integrar sistemas y fuentes de datos",
+    "mejorar la disponibilidad y accesibilidad",
+    "optimizar la toma de decisiones",
+    "desarrollar capacidades analíticas",
+    "reducir costos e ineficiencias",
+    "definir roles y responsabilidades",
+    "gestionar datos maestros",
+    "modernizar la arquitectura de datos",
+    "otra",
+]
+
+
+def derivar_categoria_tamano(cantidad_personas: int) -> str:
+    """Deriva la categoría operativa (no legal/fiscal) a partir de la cantidad de personas."""
+    for tope, categoria in UMBRALES_CATEGORIA_TAMANO:
+        if cantidad_personas <= tope:
+            return categoria
+    return CATEGORIA_TAMANO_DEFAULT
+
+
+def _categoria_tamano_legacy(categoria_tamano: str) -> str:
+    """
+    Adapta la categoría de 4 niveles (micro/pequeña/mediana/grande) a la
+    escala de 3 niveles que ya consume el motor de recomendación
+    (app/core/adequacy.py, app/core/weighting.py) sin modificar ese código:
+    "micro" se trata como "pequeña" a los efectos del cálculo de adecuación.
+    """
+    return "pequeña" if categoria_tamano == "micro" else categoria_tamano
+
+
+def _entorno_tecnologico_legacy(nivel: int) -> str:
+    """
+    Adapta la escala de entorno tecnológico de 5 niveles (nueva) a la escala
+    de 3 niveles que ya consume el motor ("basico"/"intermedio"/"avanzado"),
+    sin modificar app/core/adequacy.py ni app/core/weighting.py.
+    """
+    if nivel <= 2:
+        return "basico"
+    if nivel == 3:
+        return "intermedio"
+    return "avanzado"
+
+
+@dataclass
+class PrioridadEstrategica:
+    texto: str
+    orden: int
+    descripcion: Optional[str] = None
+    horizonte: Optional[str] = None  # "corto" | "mediano" | "largo"
+    id: str = field(default_factory=_new_id)
+
+
 @dataclass
 class Organizacion:
+    """
+    IMPORTANTE (compatibilidad): `tamano`, `entorno_tecnologico` y
+    `prioridades_estrategicas` se conservan como campos reales del
+    constructor, con los mismos nombres y semántica que ya consumían
+    app/core/adequacy.py y app/core/weighting.py (motor sin modificar) y que
+    ya usaban tests/test_engine.py y el resto del prototipo original. El
+    incremento no los reemplaza: agrega los campos nuevos al lado y, cuando
+    la organización se crea desde el formulario nuevo (con
+    entorno_tecnologico_nivel y cantidad_personas), la capa de API
+    (app/api/main.py) calcula `tamano`/`entorno_tecnologico` a partir de
+    ellos con `derivar_tamano_legacy`/`derivar_entorno_legacy` antes de
+    instanciar esta clase, en vez de duplicar esa lógica acá.
+    """
     nombre: str
     sector: str
-    tamano: str  # "pequeña" | "mediana" | "grande"
-    nivel_regulacion: str  # "bajo" | "medio" | "alto"
-    entorno_tecnologico: str  # descripción libre / nivel: "básico" | "intermedio" | "avanzado"
+    tamano: str  # "pequeña" | "mediana" | "grande" — lo usa el motor, sin cambios
+    nivel_regulacion: str  # "bajo" | "medio" | "alto" — lo usa el motor, sin cambios
+    entorno_tecnologico: str  # "basico" | "intermedio" | "avanzado" — lo usa el motor, sin cambios
     prioridades_estrategicas: list[str] = field(default_factory=list)
+    id: str = field(default_factory=_new_id)
+    creado_en: datetime = field(default_factory=datetime.utcnow)
+
+    # --- Campos nuevos del incremento (opcionales: no rompen instancias
+    # existentes construidas solo con los campos de arriba) --------------
+    pais: str = ""
+    localidad: str = ""
+    codigo_postal: str = ""
+    telefono: Optional[str] = None
+    email: Optional[str] = None
+    entorno_tecnologico_nivel: int = 2
+    entorno_tecnologico_descripcion: Optional[str] = None
+    cantidad_personas: Optional[int] = None
+    categoria_tamano: str = "mediana"
+    prioridades: list[PrioridadEstrategica] = field(default_factory=list)
+    activa: bool = True
+    creado_por: Optional[str] = None  # Usuario.id
+    actualizado_en: Optional[datetime] = None
+    actualizado_por: Optional[str] = None
+
+
+def derivar_tamano_legacy(categoria_tamano: str) -> str:
+    """Ver docstring de Organizacion: calcula el `tamano` (3 niveles) que consume el motor."""
+    return _categoria_tamano_legacy(categoria_tamano)
+
+
+def derivar_entorno_legacy(entorno_tecnologico_nivel: int) -> str:
+    """Ver docstring de Organizacion: calcula el `entorno_tecnologico` (3 niveles) que consume el motor."""
+    return _entorno_tecnologico_legacy(entorno_tecnologico_nivel)
+
+
+# ---------------------------------------------------------------------------
+# Auditoría
+# ---------------------------------------------------------------------------
+
+@dataclass
+class AuditEvent:
+    entidad: str  # "organizacion" | "evaluacion"
+    entidad_id: str
+    accion: str  # "crear" | "editar" | "finalizar" | "validar"
+    usuario_id: Optional[str]
+    detalle: Optional[str] = None
     id: str = field(default_factory=_new_id)
     creado_en: datetime = field(default_factory=datetime.utcnow)
 
@@ -152,12 +334,18 @@ class Capacidad:
 class RespuestaRelevamiento:
     capacidad_id: str
     nivel_actual: int  # 1..5, escala Tabla 21
+    # Opcionales (punto 6 del incremento): no los usa el motor de cálculo.
+    justificacion: Optional[str] = None
+    evidencia: Optional[str] = None
+    observacion: Optional[str] = None
 
 
 @dataclass
 class ObjetivoMejora:
     capacidad_id: str
     nivel_objetivo: int  # 1..5
+    # Opcional (punto 6 del incremento): no lo usa el motor de cálculo.
+    justificacion: Optional[str] = None
 
 
 @dataclass
@@ -242,6 +430,30 @@ class Evaluacion:
     objetivos: list[ObjetivoMejora] = field(default_factory=list)
     resultado: Optional[ResultadoConsolidado] = None
     observaciones_validacion: Optional[str] = None
+    # Copia del contexto organizacional al momento de iniciar la evaluación
+    # (5.7.4 / punto 4 del incremento): una edición posterior de la
+    # organización no altera evaluaciones ya iniciadas o finalizadas.
+    contexto: dict = field(default_factory=dict)
     creado_en: datetime = field(default_factory=datetime.utcnow)
+    creado_por: Optional[str] = None  # Usuario.id
+    actualizado_en: Optional[datetime] = None
+    actualizado_por: Optional[str] = None
     procesado_en: Optional[datetime] = None
     validado_en: Optional[datetime] = None
+
+    @property
+    def estado_label(self) -> str:
+        return ESTADO_EVALUACION_LABEL[self.estado.value]
+
+    def progreso_pct(self, total_capacidades: int) -> int:
+        """
+        % de avance sobre los campos obligatorios del instrumento activo
+        (una respuesta Y un objetivo por capacidad), no sobre campos
+        opcionales como observaciones o justificaciones.
+        """
+        if total_capacidades == 0:
+            return 0
+        capacidades_respondidas = {r.capacidad_id for r in self.respuestas}
+        capacidades_con_objetivo = {o.capacidad_id for o in self.objetivos}
+        completas = capacidades_respondidas & capacidades_con_objetivo
+        return round(100 * len(completas) / total_capacidades)

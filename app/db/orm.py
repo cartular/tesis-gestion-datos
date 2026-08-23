@@ -1,0 +1,148 @@
+"""
+Tablas SQLAlchemy (incremento: persistencia real).
+
+Cada tabla es el equivalente persistente de una entidad de app/core/models.py
+(el núcleo de dominio sigue expresado en dataclasses, sin dependencias de
+SQLAlchemy; la conversión ORM <-> dataclass vive en app/db/repository.py).
+"""
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class UserORM(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    nombre: Mapped[str] = mapped_column(String(255))
+    password_hash: Mapped[str] = mapped_column(String(255))
+    rol: Mapped[str] = mapped_column(String(32), default="CONSULTANT")
+    activo: Mapped[bool] = mapped_column(Boolean, default=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class OrganizacionORM(Base):
+    __tablename__ = "organizaciones"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(255), index=True)
+    nombre_normalizado: Mapped[str] = mapped_column(String(255), index=True)
+    sector: Mapped[str] = mapped_column(String(255))
+    nivel_regulacion: Mapped[str] = mapped_column(String(16))
+    pais: Mapped[str] = mapped_column(String(120), index=True)
+    localidad: Mapped[str] = mapped_column(String(120), index=True)
+    codigo_postal: Mapped[str] = mapped_column(String(32))
+    telefono: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    entorno_tecnologico_nivel: Mapped[int] = mapped_column(Integer, default=2)
+    entorno_tecnologico_descripcion: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cantidad_personas: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    categoria_tamano: Mapped[str] = mapped_column(String(16), default="mediana")
+    activa: Mapped[bool] = mapped_column(Boolean, default=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    creado_por: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    actualizado_en: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    actualizado_por: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    prioridades: Mapped[list["PrioridadORM"]] = relationship(
+        back_populates="organizacion", cascade="all, delete-orphan", order_by="PrioridadORM.orden"
+    )
+    evaluaciones: Mapped[list["EvaluacionORM"]] = relationship(back_populates="organizacion")
+
+
+class PrioridadORM(Base):
+    __tablename__ = "prioridades_estrategicas"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    organizacion_id: Mapped[str] = mapped_column(ForeignKey("organizaciones.id"), index=True)
+    texto: Mapped[str] = mapped_column(String(255))
+    orden: Mapped[int] = mapped_column(Integer)
+    descripcion: Mapped[str | None] = mapped_column(Text, nullable=True)
+    horizonte: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+    organizacion: Mapped[OrganizacionORM] = relationship(back_populates="prioridades")
+
+
+class EvaluacionORM(Base):
+    __tablename__ = "evaluaciones"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    organizacion_id: Mapped[str] = mapped_column(ForeignKey("organizaciones.id"), index=True)
+    estado: Mapped[str] = mapped_column(String(32), index=True, default="registro_informacion")
+    # Estructuras ricas y anidadas (resultado consolidado, contexto) se
+    # guardan como JSON: son productos de un cálculo ya validado por sus
+    # propios tests (app/core), no datos que se consulten por campo desde
+    # SQL en este incremento.
+    resultado_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    contexto_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    observaciones_validacion: Mapped[str | None] = mapped_column(Text, nullable=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    creado_por: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    actualizado_en: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    actualizado_por: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    procesado_en: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    validado_en: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    organizacion: Mapped[OrganizacionORM] = relationship(back_populates="evaluaciones")
+    respuestas: Mapped[list["RespuestaORM"]] = relationship(
+        back_populates="evaluacion", cascade="all, delete-orphan"
+    )
+    objetivos: Mapped[list["ObjetivoORM"]] = relationship(
+        back_populates="evaluacion", cascade="all, delete-orphan"
+    )
+
+
+class RespuestaORM(Base):
+    __tablename__ = "respuestas"
+    __table_args__ = (UniqueConstraint("evaluacion_id", "capacidad_id", name="uq_respuesta_capacidad"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    evaluacion_id: Mapped[str] = mapped_column(ForeignKey("evaluaciones.id"), index=True)
+    capacidad_id: Mapped[str] = mapped_column(String(64))
+    nivel_actual: Mapped[int] = mapped_column(Integer)
+    justificacion: Mapped[str | None] = mapped_column(Text, nullable=True)
+    evidencia: Mapped[str | None] = mapped_column(Text, nullable=True)
+    observacion: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    evaluacion: Mapped[EvaluacionORM] = relationship(back_populates="respuestas")
+
+
+class ObjetivoORM(Base):
+    __tablename__ = "objetivos"
+    __table_args__ = (UniqueConstraint("evaluacion_id", "capacidad_id", name="uq_objetivo_capacidad"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    evaluacion_id: Mapped[str] = mapped_column(ForeignKey("evaluaciones.id"), index=True)
+    capacidad_id: Mapped[str] = mapped_column(String(64))
+    nivel_objetivo: Mapped[int] = mapped_column(Integer)
+    justificacion: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    evaluacion: Mapped[EvaluacionORM] = relationship(back_populates="objetivos")
+
+
+class AuditEventORM(Base):
+    __tablename__ = "audit_events"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    entidad: Mapped[str] = mapped_column(String(32), index=True)
+    entidad_id: Mapped[str] = mapped_column(String(32), index=True)
+    accion: Mapped[str] = mapped_column(String(32))
+    usuario_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    detalle: Mapped[str | None] = mapped_column(Text, nullable=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
