@@ -19,8 +19,21 @@ class ApiError extends Error {
   }
 }
 
+// La sesión vive en localStorage (persiste al cerrar la pestaña/navegador) o
+// en sessionStorage (se pierde al cerrar), según el checkbox "Mantener la
+// sesión iniciada" del login — ambos storages se consultan al leer para no
+// perder la sesión ya iniciada si el usuario cambia de preferencia después.
+function guardarSesion(token, usuario, mantener) {
+  const store = mantener ? localStorage : sessionStorage;
+  store.setItem("token", token);
+  store.setItem("usuario", JSON.stringify(usuario));
+}
+function leerSesion(clave) {
+  return localStorage.getItem(clave) || sessionStorage.getItem(clave);
+}
+
 function authHeaders() {
-  const token = localStorage.getItem("token");
+  const token = leerSesion("token");
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
@@ -54,17 +67,19 @@ async function api(method, path, body) {
 
 function getUsuario() {
   try {
-    return JSON.parse(localStorage.getItem("usuario"));
+    return JSON.parse(leerSesion("usuario"));
   } catch (e) {
     return null;
   }
 }
 function estaAutenticado() {
-  return !!localStorage.getItem("token");
+  return !!leerSesion("token");
 }
 function cerrarSesion() {
   localStorage.removeItem("token");
   localStorage.removeItem("usuario");
+  sessionStorage.removeItem("token");
+  sessionStorage.removeItem("usuario");
 }
 
 // ---------------------------------------------------------------------------
@@ -601,6 +616,7 @@ const registrarState = {
   entorno_tecnologico_nivel: 2,
   entorno_tecnologico_descripcion: "",
   prioridades: [], // [{texto, orden, descripcion, horizonte}]
+  documentos: [], // nombres de archivo adjuntados (solo visual, no se suben al servidor todavía)
   error: null,
   duplicados: null,
   guardando: false,
@@ -621,6 +637,7 @@ function resetRegistrarState() {
     entorno_tecnologico_nivel: 2,
     entorno_tecnologico_descripcion: "",
     prioridades: [],
+    documentos: [],
     error: null,
     duplicados: null,
     guardando: false,
@@ -678,10 +695,46 @@ function renderRegistrarPaso1() {
           s.entorno_tecnologico_nivel
         )}
         <p class="text-muted" style="font-size:12px; margin:10px 0 0;">${esc(ENTORNO_DESC[s.entorno_tecnologico_nivel])}</p>
+        <details style="margin-top:10px;">
+          <summary style="font-size:13px; color:var(--color-accent-700); cursor:pointer;">Ver descripción de cada nivel</summary>
+          <div style="display:flex; flex-direction:column; gap:10px; margin-top:14px;">
+            ${[1, 2, 3, 4, 5]
+              .map(
+                (n) => `<div style="display:flex; gap:10px; align-items:flex-start;">
+                  <span class="tag tag-accent" style="flex:none;">${n}</span>
+                  <div style="font-size:12px; line-height:1.4;"><strong>${esc(ENTORNO_LABELS[n])}</strong><div class="text-muted">${esc(ENTORNO_DESC[n])}</div></div>
+                </div>`
+              )
+              .join("")}
+          </div>
+        </details>
       </div>
       <div class="field">
         <label>Descripción del entorno tecnológico (opcional)</label>
         <textarea class="input" name="entorno_tecnologico_descripcion" placeholder="Sistemas principales, infraestructura, integraciones u otras observaciones.">${esc(s.entorno_tecnologico_descripcion)}</textarea>
+      </div>
+      <hr class="hr" style="margin:0;">
+      <div>
+        <h4 style="margin-bottom:4px;">Documentos de respaldo</h4>
+        <p class="text-muted" style="font-size:13px; margin:0;">Relevamientos, organigramas, políticas u otra documentación de referencia (opcional).</p>
+      </div>
+      <div>
+        <label class="btn btn-secondary" for="input-documentos" style="cursor:pointer;">${icon("plus", 16)}Adjuntar archivos</label>
+        <input type="file" id="input-documentos" multiple style="display:none;">
+        <div style="display:flex; flex-direction:column; gap:8px; margin-top:14px;">
+          ${
+            s.documentos.length
+              ? s.documentos
+                  .map(
+                    (d, i) => `<div style="display:flex; align-items:center; gap:12px; padding:10px 16px; border-radius:999px; background:var(--color-bg);">
+                <span style="flex:1; font-size:13px;">📄 ${esc(d)}</span>
+                <button class="btn btn-icon btn-ghost" type="button" data-quitar-doc="${i}" title="Quitar">✕</button>
+              </div>`
+                  )
+                  .join("")
+              : `<p class="text-muted" style="font-size:12px; margin:0;">Todavía no se adjuntó ningún archivo.</p>`
+          }
+        </div>
       </div>
       ${s.error ? `<div class="banner banner-error">${esc(s.error)}</div>` : ""}
       ${s.duplicados ? renderDuplicadosWarning() : ""}
@@ -804,6 +857,22 @@ function bindRegistrarEvents() {
     });
   });
 
+  const inputDocs = document.getElementById("input-documentos");
+  if (inputDocs) {
+    inputDocs.addEventListener("change", () => {
+      readPaso1Form();
+      Array.from(inputDocs.files || []).forEach((f) => s.documentos.push(f.name));
+      paintRegistrar();
+    });
+  }
+  document.querySelectorAll("[data-quitar-doc]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      readPaso1Form();
+      s.documentos.splice(parseInt(btn.getAttribute("data-quitar-doc"), 10), 1);
+      paintRegistrar();
+    });
+  });
+
   const btnConfirmarDup = document.getElementById("btn-confirmar-duplicado");
   if (btnConfirmarDup) {
     btnConfirmarDup.addEventListener("click", async () => {
@@ -905,6 +974,18 @@ function bindRegistrarEvents() {
 // Pantalla: perfil de organización
 // ---------------------------------------------------------------------------
 
+// Documentos adjuntados en el alta de la organización: todavía no hay
+// almacenamiento en el servidor para esto, así que se mantienen en memoria
+// del lado del cliente (por organización, dura mientras dure la sesión del
+// navegador) a modo de vista previa del diseño.
+const documentosPorOrg = {};
+function documentosDe(orgId) {
+  if (!documentosPorOrg[orgId]) {
+    documentosPorOrg[orgId] = ["Relevamiento inicial.pdf", "Organigrama.pdf"];
+  }
+  return documentosPorOrg[orgId];
+}
+
 async function renderPerfil(orgId) {
   await mountScreen("organizaciones", `<div style="max-width:1080px;"><div class="skeleton-row"></div></div>`);
 
@@ -993,6 +1074,24 @@ async function renderPerfil(orgId) {
               }
             </div>
           </div>
+          <div class="card elev-sm" style="padding:26px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px;">
+              <h4 style="margin:0;">Documentos adjuntos</h4>
+              <label class="btn btn-ghost" for="input-documentos-perfil" style="cursor:pointer; margin:0;">${icon("plus", 15)}Agregar</label>
+              <input type="file" id="input-documentos-perfil" multiple style="display:none;">
+            </div>
+            <p class="text-muted" style="font-size:13px; margin:0 0 14px;">Relevamientos, organigramas, políticas u otra documentación cargada al registrar la organización.</p>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              ${documentosDe(orgId)
+                .map(
+                  (d, i) => `<div class="row-card" style="display:flex; align-items:center; gap:14px; padding:12px 18px; border-radius:22px; background:var(--color-bg);">
+                <span style="flex:1; font-size:13px;">📄 ${esc(d)}</span>
+                <button class="btn btn-ghost" type="button" data-quitar-doc-perfil="${i}">Quitar</button>
+              </div>`
+                )
+                .join("")}
+            </div>
+          </div>
         </div>
         <div style="display:flex; flex-direction:column; gap:22px;">
           <div class="card elev-sm" style="padding:26px;">
@@ -1012,6 +1111,20 @@ async function renderPerfil(orgId) {
     </div>`;
 
   await mountScreen("organizaciones", html);
+
+  const inputDocsPerfil = document.getElementById("input-documentos-perfil");
+  if (inputDocsPerfil) {
+    inputDocsPerfil.addEventListener("change", () => {
+      Array.from(inputDocsPerfil.files || []).forEach((f) => documentosDe(orgId).push(f.name));
+      renderPerfil(orgId);
+    });
+  }
+  document.querySelectorAll("[data-quitar-doc-perfil]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      documentosDe(orgId).splice(parseInt(btn.getAttribute("data-quitar-doc-perfil"), 10), 1);
+      renderPerfil(orgId);
+    });
+  });
 
   document.getElementById("btn-eval-accion").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
@@ -1379,22 +1492,51 @@ async function renderResultado(evId) {
 
       <div class="card elev-sm" style="padding:28px; margin-bottom:26px;">
         <h4 style="margin-bottom:4px;">Roadmap propuesto</h4>
-        <p class="text-muted" style="font-size:13px; margin-bottom:22px;">Secuencia de adopción derivada de la prioridad de las brechas.</p>
-        <div style="display:flex; flex-direction:column; gap:14px;">
-          ${r.roadmap.acciones
-            .slice()
-            .sort((a, b) => a.fase - b.fase || b.brecha - a.brecha)
-            .map(
-              (a) => `
-            <div style="display:grid; grid-template-columns:70px 1fr 90px 1fr; gap:14px; align-items:center; padding:14px 18px; border-radius:22px; background:var(--color-bg);">
-              <span class="tag tag-accent" style="justify-content:center;">Fase ${a.fase}</span>
-              <div style="font-size:13px; font-weight:600;">${esc(a.titulo)}</div>
-              <span class="tag ${a.prioridad === "alta" ? "tag-accent" : "tag-neutral"}" style="justify-content:center;">${esc(a.prioridad)}</span>
-              <div class="text-muted" style="font-size:12px;">${esc(a.marco_referencia)}${a.descripcion ? " — " + esc(a.descripcion) : ""}</div>
-            </div>`
-            )
-            .join("")}
-        </div>
+        <p class="text-muted" style="font-size:13px; margin-bottom:22px;">Secuencia de adopción derivada de la prioridad de las brechas y de la cobertura de los marcos recomendados.</p>
+        ${(() => {
+          const FASE_META = {
+            1: { titulo: "Cimientos de gobierno", plazo: "Corto plazo" },
+            2: { titulo: "Calidad y seguridad", plazo: "Mediano plazo" },
+            3: { titulo: "Consolidación y mejora", plazo: "Largo plazo" },
+          };
+          const fases = {};
+          r.roadmap.acciones.forEach((a) => {
+            (fases[a.fase] = fases[a.fase] || []).push(a);
+          });
+          const numFases = Object.keys(fases).sort((a, b) => a - b);
+          return `<div style="display:grid; grid-template-columns:repeat(${Math.max(numFases.length, 1)}, 1fr); gap:20px;">
+            ${numFases
+              .map((fase) => {
+                const meta = FASE_META[fase] || { titulo: `Fase ${fase}`, plazo: "" };
+                const acciones = fases[fase].slice().sort((a, b) => b.brecha - a.brecha);
+                return `
+              <div style="padding:24px; border-radius:30px; background:var(--color-bg);">
+                <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
+                  <div style="width:30px; height:30px; border-radius:50%; background:var(--color-accent); color:#fff; display:grid; place-items:center; font-family:var(--font-heading); font-size:13px;">${fase}</div>
+                  <div>
+                    <div style="font-family:var(--font-heading); font-size:16px; line-height:1.1;">${esc(meta.titulo)}</div>
+                    <div class="text-muted" style="font-size:12px;">${esc(meta.plazo)}</div>
+                  </div>
+                </div>
+                <div style="display:flex; flex-direction:column; gap:12px;">
+                  ${acciones
+                    .map(
+                      (a) => `
+                    <div style="display:flex; gap:10px; align-items:flex-start; font-size:13px; line-height:1.4;">
+                      <span style="width:6px; height:6px; margin-top:7px; flex:none; border-radius:50%; background:var(--color-accent-2-600);"></span>
+                      <div>
+                        <div>${esc(a.titulo)}</div>
+                        <div class="text-muted" style="font-size:12px;">${esc(a.marco_referencia)}</div>
+                      </div>
+                    </div>`
+                    )
+                    .join("")}
+                </div>
+              </div>`;
+              })
+              .join("")}
+          </div>`;
+        })()}
       </div>
 
       <div class="card elev-sm" style="padding:28px;">

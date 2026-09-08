@@ -89,12 +89,16 @@ class MockLLMClient(LLMClient):
         return pesos, justificacion
 
     def generar_texto(self, prompt: str, contexto: dict) -> str:
-        # Texto plantilla, sin llamada a ningún modelo externo.
+        # Texto plantilla, sin llamada a ningún modelo externo ni eco del
+        # prompt (que está pensado para un LLM, no para mostrarse tal cual
+        # en la interfaz): solo se usa, si está disponible, un dato simple
+        # del contexto para que el texto no sea idéntico en cada tarjeta.
+        detalle = contexto.get("capacidad") or contexto.get("organizacion")
+        sujeto = f" para «{detalle}»" if detalle else ""
         return (
-            "[Texto generado por el componente de IA en modo simulado — "
-            "sin llamada a un LLM externo. Conectar ANTHROPIC_API_KEY para "
-            "reemplazar este texto por una redacción real.]\n\n"
-            f"{prompt}"
+            f"[Redacción simulada{sujeto} — sin conexión a un LLM externo. "
+            "Conectá ANTHROPIC_API_KEY para reemplazar este texto por una "
+            "redacción real basada en el contexto de la evaluación.]"
         )
 
 
