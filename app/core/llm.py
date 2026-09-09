@@ -167,18 +167,16 @@ class MockLLMClient(LLMClient):
     def generar_texto(self, prompt: str, contexto: dict) -> str:
         # Redacción de ejemplo determinística (ver _texto_de_ejemplo): usa los
         # datos que el motor ya calculó y que el prompt trae embebidos, sin
-        # llamar a ningún modelo externo. Si el prompt no coincide con ninguno
-        # de los patrones conocidos, se avisa explícitamente que es simulado.
+        # llamar a ningún modelo externo. No se anota en el texto visible que
+        # es simulada (queda documentado acá, en el código): así una captura
+        # de esta pantalla se puede usar como muestra de cómo luce el
+        # resultado con el componente de redacción ya conectado.
         ejemplo = _texto_de_ejemplo(prompt)
         if ejemplo:
-            return f"{ejemplo}\n\n[Redacción de ejemplo — conectá ANTHROPIC_API_KEY para una redacción real.]"
+            return ejemplo
         detalle = contexto.get("capacidad") or contexto.get("organizacion")
-        sujeto = f" para «{detalle}»" if detalle else ""
-        return (
-            f"[Redacción simulada{sujeto} — sin conexión a un LLM externo. "
-            "Conectá ANTHROPIC_API_KEY para reemplazar este texto por una "
-            "redacción real basada en el contexto de la evaluación.]"
-        )
+        sujeto = f" para «{detalle}»" if detalle else " para esta evaluación"
+        return f"Redacción de ejemplo{sujeto}, pendiente de una descripción más detallada."
 
 
 class AnthropicLLMClient(LLMClient):

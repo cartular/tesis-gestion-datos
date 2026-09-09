@@ -1094,13 +1094,15 @@ async function renderPerfil(orgId) {
     const nombres = rec.marcos_recomendados.map((id) => nombrePorId[id] || id);
     recomendacionHtml = `
       <div style="padding:24px; border-radius:32px; background:var(--color-accent-2-800); color:var(--color-neutral-100);">
-        <div style="font-size:11px; letter-spacing:.1em; text-transform:uppercase; opacity:.7; margin-bottom:8px;">Última recomendación</div>
-        <div style="font-family:var(--font-heading); font-size:24px; line-height:1.15; margin-bottom:10px;">${esc(nombres.join(" + "))}</div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
-          ${rec.marcos_recomendados
-            .map((id) => `<span class="tag tag-neutral" style="background:color-mix(in srgb, #fff 15%, transparent); color:#fff;">${esc(nombrePorId[id] || id)} · ${esc(versionPorId[id] || "—")}</span>`)
-            .join("")}
+        <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:8px;">
+          <div style="font-size:11px; letter-spacing:.1em; text-transform:uppercase; opacity:.7;">Última recomendación</div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+            ${rec.marcos_recomendados
+              .map((id) => `<span class="tag tag-neutral" style="background:color-mix(in srgb, #fff 15%, transparent); color:#fff;">${esc(nombrePorId[id] || id)} · ${esc(versionPorId[id] || "—")}</span>`)
+              .join("")}
+          </div>
         </div>
+        <div style="font-family:var(--font-heading); font-size:24px; line-height:1.15; margin-bottom:10px;">${esc(nombres.join(" + "))}</div>
         <p style="font-size:13px; opacity:.8; margin:0;">Aprobada el ${fmtFecha(ultimaAprobada.validado_en)}.</p>
       </div>`;
   }
