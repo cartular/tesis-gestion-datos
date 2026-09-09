@@ -713,31 +713,7 @@ function renderRegistrarPaso1() {
         <label>Descripción del entorno tecnológico (opcional)</label>
         <textarea class="input" name="entorno_tecnologico_descripcion" placeholder="Sistemas principales, infraestructura, integraciones u otras observaciones.">${esc(s.entorno_tecnologico_descripcion)}</textarea>
       </div>
-      <hr class="hr" style="margin:0;">
-      <div>
-        <h4 style="margin-bottom:4px;">Documentos de respaldo</h4>
-        <p class="text-muted" style="font-size:13px; margin:0;">Relevamientos, organigramas, políticas u otra documentación de referencia (opcional).</p>
-      </div>
-      <div>
-        <label class="btn btn-secondary" for="input-documentos" style="cursor:pointer;">${icon("plus", 16)}Adjuntar archivos</label>
-        <input type="file" id="input-documentos" multiple style="display:none;">
-        <div style="display:flex; flex-direction:column; gap:8px; margin-top:14px;">
-          ${
-            s.documentos.length
-              ? s.documentos
-                  .map(
-                    (d, i) => `<div style="display:flex; align-items:center; gap:12px; padding:10px 16px; border-radius:999px; background:var(--color-bg);">
-                <span style="flex:1; font-size:13px;">📄 ${esc(d)}</span>
-                <button class="btn btn-icon btn-ghost" type="button" data-quitar-doc="${i}" title="Quitar">✕</button>
-              </div>`
-                  )
-                  .join("")
-              : `<p class="text-muted" style="font-size:12px; margin:0;">Todavía no se adjuntó ningún archivo.</p>`
-          }
-        </div>
-      </div>
       ${s.error ? `<div class="banner banner-error">${esc(s.error)}</div>` : ""}
-      ${s.duplicados ? renderDuplicadosWarning() : ""}
       <div style="display:flex; justify-content:space-between; align-items:center; padding-top:8px;">
         <button class="btn btn-ghost" type="button" data-nav="#/organizaciones">Cancelar</button>
         <button class="btn btn-primary" type="submit">Siguiente: prioridades</button>
@@ -769,7 +745,7 @@ function renderRegistrarPaso2() {
       </div>
       <div style="display:flex; flex-wrap:wrap; gap:10px;" id="prioridades-grid">
         ${PRIORIDADES_CATALOGO.map(
-          (p) => `<label class="check${seleccionadas.has(p) ? " is-checked" : ""}" data-prioridad="${esc(p)}"><input type="checkbox" style="display:none;" ${seleccionadas.has(p) ? "checked" : ""}>${esc(p)}</label>`
+          (p) => `<span class="check${seleccionadas.has(p) ? " is-checked" : ""}" data-prioridad="${esc(p)}">${esc(p)}</span>`
         ).join("")}
       </div>
       ${
@@ -778,6 +754,88 @@ function renderRegistrarPaso2() {
           : ""
       }
       ${s.error ? `<div class="banner banner-error">${esc(s.error)}</div>` : ""}
+      <div style="display:flex; justify-content:space-between; align-items:center; padding-top:8px;">
+        <button class="btn btn-ghost" type="button" id="btn-paso-atras">Atrás</button>
+        <button class="btn btn-primary" type="submit">Siguiente: documentos</button>
+      </div>
+    </div>`;
+}
+
+function renderRegistrarPaso3() {
+  const s = registrarState;
+  return `
+    <div class="card elev-sm" style="padding:32px; gap:22px;">
+      <div>
+        <h4 style="margin-bottom:4px;">Documentos de respaldo</h4>
+        <p class="text-muted" style="font-size:13px; margin:0;">Relevamientos, organigramas, políticas u otra documentación de referencia (opcional).</p>
+      </div>
+      <div>
+        <label class="btn btn-secondary" for="input-documentos" style="cursor:pointer;">${icon("plus", 16)}Adjuntar archivos</label>
+        <input type="file" id="input-documentos" multiple style="display:none;">
+        <div style="display:flex; flex-direction:column; gap:8px; margin-top:14px;">
+          ${
+            s.documentos.length
+              ? s.documentos
+                  .map(
+                    (d, i) => `<div style="display:flex; align-items:center; gap:12px; padding:10px 16px; border-radius:999px; background:var(--color-bg);">
+                <span style="flex:1; font-size:13px;">📄 ${esc(d)}</span>
+                <button class="btn btn-icon btn-ghost" type="button" data-quitar-doc="${i}" title="Quitar">✕</button>
+              </div>`
+                  )
+                  .join("")
+              : `<p class="text-muted" style="font-size:12px; margin:0;">Todavía no se adjuntó ningún archivo.</p>`
+          }
+        </div>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; padding-top:8px;">
+        <button class="btn btn-ghost" type="button" id="btn-paso-atras">Atrás</button>
+        <button class="btn btn-primary" type="submit">Siguiente: revisión</button>
+      </div>
+    </div>`;
+}
+
+function renderRegistrarPaso4() {
+  const s = registrarState;
+  const filaResumen = (label, valor) => `<div style="display:flex; justify-content:space-between; gap:16px; padding:9px 0; border-bottom:1px solid var(--color-divider);"><span class="text-muted">${label}</span><strong style="text-align:right;">${valor}</strong></div>`;
+  return `
+    <div class="card elev-sm" style="padding:32px; gap:22px;">
+      <div>
+        <h4 style="margin-bottom:4px;">Revisión y alta</h4>
+        <p class="text-muted" style="font-size:13px; margin:0;">Revisá los datos antes de confirmar el registro.</p>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:28px;">
+        <div>
+          <h5 style="margin-bottom:8px;">Identificación y contacto</h5>
+          ${filaResumen("Nombre", esc(s.nombre))}
+          ${filaResumen("Sector", esc(s.sector))}
+          ${filaResumen("Teléfono", esc(s.telefono || "—"))}
+          ${filaResumen("Correo", esc(s.email || "—"))}
+          <h5 style="margin:18px 0 8px;">Ubicación</h5>
+          ${filaResumen("País", esc(s.pais))}
+          ${filaResumen("Localidad", esc(s.localidad))}
+          ${filaResumen("Código postal", esc(s.codigo_postal))}
+        </div>
+        <div>
+          <h5 style="margin-bottom:8px;">Contexto organizacional</h5>
+          ${filaResumen("Regulación", esc(s.nivel_regulacion))}
+          ${filaResumen("Cantidad de personas", esc(s.cantidad_personas))}
+          ${filaResumen("Entorno tecnológico", `${s.entorno_tecnologico_nivel} · ${esc(ENTORNO_LABELS[s.entorno_tecnologico_nivel])}`)}
+          <h5 style="margin:18px 0 8px;">Prioridades estratégicas</h5>
+          ${
+            s.prioridades.length
+              ? `<div style="display:flex; flex-direction:column; gap:6px;">${s.prioridades.map((p, i) => `<div style="font-size:13px;">${i + 1}. ${esc(p.texto)}</div>`).join("")}</div>`
+              : `<p class="text-muted" style="font-size:13px; margin:0;">Sin prioridades declaradas.</p>`
+          }
+          <h5 style="margin:18px 0 8px;">Documentos</h5>
+          ${
+            s.documentos.length
+              ? `<div style="display:flex; flex-direction:column; gap:6px;">${s.documentos.map((d) => `<div style="font-size:13px;">📄 ${esc(d)}</div>`).join("")}</div>`
+              : `<p class="text-muted" style="font-size:13px; margin:0;">Sin documentos adjuntos.</p>`
+          }
+        </div>
+      </div>
+      ${s.error ? `<div class="banner banner-error">${esc(s.error)}</div>` : ""}
+      ${s.duplicados ? renderDuplicadosWarning() : ""}
       <div style="display:flex; justify-content:space-between; align-items:center; padding-top:8px;">
         <button class="btn btn-ghost" type="button" id="btn-paso-atras">Atrás</button>
         <button class="btn btn-primary" type="submit" ${s.guardando ? "disabled" : ""}>${s.guardando ? '<span class="spinner"></span>' : "Registrar organización"}</button>
@@ -790,18 +848,29 @@ async function renderRegistrar() {
   await paintRegistrar();
 }
 
+const REGISTRAR_PASOS = [
+  { n: 1, titulo: "Datos generales" },
+  { n: 2, titulo: "Prioridades estratégicas" },
+  { n: 3, titulo: "Documentos" },
+  { n: 4, titulo: "Revisión y alta" },
+];
+
+function renderRegistrarPasoActual() {
+  const s = registrarState;
+  if (s.paso === 1) return renderRegistrarPaso1();
+  if (s.paso === 2) return renderRegistrarPaso2();
+  if (s.paso === 3) return renderRegistrarPaso3();
+  return renderRegistrarPaso4();
+}
+
 async function paintRegistrar() {
   const s = registrarState;
-  const pasos = [
-    { n: 1, titulo: "Datos generales" },
-    { n: 2, titulo: "Prioridades estratégicas" },
-  ];
   const html = `
     <div style="max-width:940px;">
       <h1 style="font-size:40px; margin-bottom:8px;">Registrar organización</h1>
-      <p class="text-muted" style="font-size:15px; max-width:620px; margin-bottom:32px;">El registro se completa en dos pasos.</p>
+      <p class="text-muted" style="font-size:15px; max-width:620px; margin-bottom:32px;">El registro se divide en cuatro pasos; el avance se conserva mientras completás el formulario.</p>
       <div style="display:flex; align-items:center; gap:0; margin-bottom:38px;">
-        ${pasos
+        ${REGISTRAR_PASOS
           .map(
             (p) => `<div style="flex:1; display:flex; align-items:center; gap:12px;">
               <div style="width:34px; height:34px; flex:none; border-radius:50%; display:grid; place-items:center; font-family:var(--font-heading); font-size:14px; background:${p.n === s.paso ? "var(--color-accent)" : "var(--color-neutral-200)"}; color:${p.n === s.paso ? "#fff" : "var(--color-neutral-700)"};">${p.n}</div>
@@ -812,7 +881,7 @@ async function paintRegistrar() {
           .join("")}
       </div>
       <form id="form-registrar">
-        ${s.paso === 1 ? renderRegistrarPaso1() : renderRegistrarPaso2()}
+        ${renderRegistrarPasoActual()}
       </form>
     </div>`;
   await mountScreen("organizaciones", html);
@@ -834,6 +903,42 @@ function readPaso1Form() {
   s.entorno_tecnologico_descripcion = fd.get("entorno_tecnologico_descripcion") || "";
 }
 
+async function submitRegistrar() {
+  const s = registrarState;
+  s.guardando = true;
+  s.error = null;
+  await paintRegistrar();
+  try {
+    const payload = {
+      nombre: s.nombre,
+      sector: s.sector,
+      nivel_regulacion: s.nivel_regulacion,
+      pais: s.pais,
+      localidad: s.localidad,
+      codigo_postal: s.codigo_postal,
+      telefono: s.telefono || null,
+      email: s.email || null,
+      entorno_tecnologico_nivel: s.entorno_tecnologico_nivel,
+      entorno_tecnologico_descripcion: s.entorno_tecnologico_descripcion || null,
+      cantidad_personas: parseInt(s.cantidad_personas, 10),
+      prioridades: s.prioridades,
+      confirmar_duplicado: !!s._confirmarDuplicado,
+    };
+    const org = await api("POST", "/organizaciones", payload);
+    toast("Organización registrada correctamente.");
+    navigate(`#/organizaciones/${org.id}`);
+  } catch (err) {
+    s.guardando = false;
+    if (err instanceof ApiError && err.status === 409 && err.data && err.data.error === "posible_duplicado") {
+      s.duplicados = err.data.coincidencias;
+      s._confirmarDuplicado = true;
+    } else {
+      s.error = err.message;
+    }
+    await paintRegistrar();
+  }
+}
+
 function bindRegistrarEvents() {
   const form = document.getElementById("form-registrar");
   const s = registrarState;
@@ -845,41 +950,17 @@ function bindRegistrarEvents() {
     });
   });
 
-  form.querySelectorAll("[data-seg]").forEach((seg) => {
-    const name = seg.getAttribute("data-seg");
-    seg.querySelectorAll("[data-seg-opt]").forEach((opt) => {
-      opt.addEventListener("click", () => {
-        readPaso1Form();
-        const raw = opt.getAttribute("data-seg-opt");
-        s[name] = name === "entorno_tecnologico_nivel" ? parseInt(raw, 10) : raw;
-        paintRegistrar();
+  if (s.paso === 1) {
+    form.querySelectorAll("[data-seg]").forEach((seg) => {
+      const name = seg.getAttribute("data-seg");
+      seg.querySelectorAll("[data-seg-opt]").forEach((opt) => {
+        opt.addEventListener("click", () => {
+          readPaso1Form();
+          const raw = opt.getAttribute("data-seg-opt");
+          s[name] = name === "entorno_tecnologico_nivel" ? parseInt(raw, 10) : raw;
+          paintRegistrar();
+        });
       });
-    });
-  });
-
-  const inputDocs = document.getElementById("input-documentos");
-  if (inputDocs) {
-    inputDocs.addEventListener("change", () => {
-      readPaso1Form();
-      Array.from(inputDocs.files || []).forEach((f) => s.documentos.push(f.name));
-      paintRegistrar();
-    });
-  }
-  document.querySelectorAll("[data-quitar-doc]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      readPaso1Form();
-      s.documentos.splice(parseInt(btn.getAttribute("data-quitar-doc"), 10), 1);
-      paintRegistrar();
-    });
-  });
-
-  const btnConfirmarDup = document.getElementById("btn-confirmar-duplicado");
-  if (btnConfirmarDup) {
-    btnConfirmarDup.addEventListener("click", async () => {
-      readPaso1Form();
-      s.duplicados = null;
-      s.paso = 2;
-      await paintRegistrar();
     });
   }
 
@@ -901,11 +982,37 @@ function bindRegistrarEvents() {
         paintRegistrar();
       });
     });
-    const btnAtras = document.getElementById("btn-paso-atras");
-    if (btnAtras) btnAtras.addEventListener("click", () => {
-      s.paso = 1;
+  }
+
+  if (s.paso === 3) {
+    const inputDocs = document.getElementById("input-documentos");
+    if (inputDocs) {
+      inputDocs.addEventListener("change", () => {
+        Array.from(inputDocs.files || []).forEach((f) => s.documentos.push(f.name));
+        paintRegistrar();
+      });
+    }
+    document.querySelectorAll("[data-quitar-doc]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        s.documentos.splice(parseInt(btn.getAttribute("data-quitar-doc"), 10), 1);
+        paintRegistrar();
+      });
+    });
+  }
+
+  const btnAtras = document.getElementById("btn-paso-atras");
+  if (btnAtras) {
+    btnAtras.addEventListener("click", () => {
+      s.paso -= 1;
       s.error = null;
       paintRegistrar();
+    });
+  }
+
+  const btnConfirmarDup = document.getElementById("btn-confirmar-duplicado");
+  if (btnConfirmarDup) {
+    btnConfirmarDup.addEventListener("click", () => {
+      submitRegistrar();
     });
   }
 
@@ -923,50 +1030,30 @@ function bindRegistrarEvents() {
       await paintRegistrar();
       return;
     }
-    // paso 2: validar "otra" y enviar
-    const otraInput = document.getElementById("prioridad-otra-desc");
-    if (otraInput) {
-      const p = s.prioridades.find((p) => p.texto === "otra");
-      if (p) p.descripcion = otraInput.value;
-      if (p && !p.descripcion.trim()) {
-        s.error = "La prioridad 'otra' requiere una descripción.";
-        await paintRegistrar();
-        return;
+    if (s.paso === 2) {
+      const otraInput = document.getElementById("prioridad-otra-desc");
+      if (otraInput) {
+        const p = s.prioridades.find((p) => p.texto === "otra");
+        if (p) p.descripcion = otraInput.value;
+        if (p && !p.descripcion.trim()) {
+          s.error = "La prioridad 'otra' requiere una descripción.";
+          await paintRegistrar();
+          return;
+        }
       }
-    }
-    s.guardando = true;
-    s.error = null;
-    await paintRegistrar();
-    try {
-      const payload = {
-        nombre: s.nombre,
-        sector: s.sector,
-        nivel_regulacion: s.nivel_regulacion,
-        pais: s.pais,
-        localidad: s.localidad,
-        codigo_postal: s.codigo_postal,
-        telefono: s.telefono || null,
-        email: s.email || null,
-        entorno_tecnologico_nivel: s.entorno_tecnologico_nivel,
-        entorno_tecnologico_descripcion: s.entorno_tecnologico_descripcion || null,
-        cantidad_personas: parseInt(s.cantidad_personas, 10),
-        prioridades: s.prioridades,
-        confirmar_duplicado: !!s._confirmarDuplicado,
-      };
-      const org = await api("POST", "/organizaciones", payload);
-      toast("Organización registrada correctamente.");
-      navigate(`#/organizaciones/${org.id}`);
-    } catch (err) {
-      s.guardando = false;
-      if (err instanceof ApiError && err.status === 409 && err.data && err.data.error === "posible_duplicado") {
-        s.paso = 1;
-        s.duplicados = err.data.coincidencias;
-        s._confirmarDuplicado = true;
-      } else {
-        s.error = err.message;
-      }
+      s.error = null;
+      s.paso = 3;
       await paintRegistrar();
+      return;
     }
+    if (s.paso === 3) {
+      s.error = null;
+      s.paso = 4;
+      await paintRegistrar();
+      return;
+    }
+    // paso 4: revisión y alta -> envío real
+    await submitRegistrar();
   });
 }
 
@@ -1002,11 +1089,18 @@ async function renderPerfil(orgId) {
   if (ultimaAprobada && ultimaAprobada.resultado) {
     const rec = ultimaAprobada.resultado.recomendacion;
     const nombrePorId = Object.fromEntries(ultimaAprobada.resultado.ranking.map((x) => [x.marco_id, x.marco_nombre]));
+    const marcosCatalogo = await getMarcos();
+    const versionPorId = Object.fromEntries(marcosCatalogo.map((m) => [m.id, m.version_vigente]));
     const nombres = rec.marcos_recomendados.map((id) => nombrePorId[id] || id);
     recomendacionHtml = `
       <div style="padding:24px; border-radius:32px; background:var(--color-accent-2-800); color:var(--color-neutral-100);">
         <div style="font-size:11px; letter-spacing:.1em; text-transform:uppercase; opacity:.7; margin-bottom:8px;">Última recomendación</div>
         <div style="font-family:var(--font-heading); font-size:24px; line-height:1.15; margin-bottom:10px;">${esc(nombres.join(" + "))}</div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+          ${rec.marcos_recomendados
+            .map((id) => `<span class="tag tag-neutral" style="background:color-mix(in srgb, #fff 15%, transparent); color:#fff;">${esc(nombrePorId[id] || id)} · ${esc(versionPorId[id] || "—")}</span>`)
+            .join("")}
+        </div>
         <p style="font-size:13px; opacity:.8; margin:0;">Aprobada el ${fmtFecha(ultimaAprobada.validado_en)}.</p>
       </div>`;
   }
@@ -1490,6 +1584,26 @@ async function renderResultado(evId) {
                 .join("")}
             </tbody>
           </table>
+          ${(() => {
+            const FACTOR_LABELS = { funcional: "Funcional", organizacional: "Organizacional", tecnica: "Técnica", normativa: "Normativa", viabilidad: "Viabilidad" };
+            const pesos = r.ranking[0] && r.ranking[0].pesos;
+            if (!pesos) return "";
+            return `<details style="margin-top:18px;">
+              <summary style="font-size:13px; color:var(--color-accent-700); cursor:pointer;">Ver ponderación de factores de adecuación</summary>
+              <p class="text-muted" style="font-size:12px; margin:12px 0;">Determinada automáticamente por el sistema a partir del contexto organizacional (sector, tamaño, regulación y entorno tecnológico), no por elección manual del consultor en este incremento.</p>
+              <div style="display:flex; flex-direction:column; gap:8px;">
+                ${Object.entries(pesos)
+                  .map(
+                    ([factor, peso]) => `<div style="display:flex; align-items:center; gap:10px;">
+                    <span style="width:110px; font-size:12px;">${esc(FACTOR_LABELS[factor] || factor)}</span>
+                    <div style="flex:1; height:8px; border-radius:999px; background:var(--color-neutral-200); overflow:hidden;"><div style="height:100%; width:${peso * 100}%; background:var(--color-accent);"></div></div>
+                    <span style="width:44px; text-align:right; font-size:12px; font-family:var(--font-heading);">${Math.round(peso * 100)}%</span>
+                  </div>`
+                  )
+                  .join("")}
+              </div>
+            </details>`;
+          })()}
         </div>
       </div>
 

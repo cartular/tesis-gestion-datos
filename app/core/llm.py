@@ -24,6 +24,7 @@ El cliente a usar se selecciona por configuración (ver app/core/config.py).
 from __future__ import annotations
 
 import os
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
@@ -54,6 +55,81 @@ class LLMClient(ABC):
         """Genera contenido explicativo en lenguaje natural (comparaciones,
         justificación de la recomendación, asistencia al roadmap, informe;
         Tabla 44)."""
+
+
+_RE_RESUMEN = re.compile(
+    r"diagnóstico de la organización (?P<org>.+?): se identificaron (?P<n>\d+) "
+    r"capacidades con brecha activa sobre (?P<m>\d+) evaluadas, y la "
+    r"recomendación resultante es de tipo '(?P<tipo>\w+)' \((?P<marcos>.+?)\)\."
+)
+_RE_RECOMENDACION_COMBINADA = re.compile(
+    r"Los marcos (?P<a_nombre>.+?) \(NA=(?P<a_na>[\d.]+)\) y (?P<b_nombre>.+?) "
+    r"\(NA=(?P<b_na>[\d.]+)\) obtuvieron niveles de adecuación próximos"
+)
+_RE_RECOMENDACION_INDIVIDUAL = re.compile(
+    r"El marco (?P<nombre>.+?) obtuvo el mayor nivel de adecuación \(NA=(?P<na>[\d.]+)\)"
+)
+_RE_ACCION_ROADMAP = re.compile(
+    r"fortalecer la capacidad '(?P<cap>.+?)' \(brecha=(?P<brecha>\d+), de nivel "
+    r"(?P<ea>\d+) a (?P<eo>\d+)\), tomando como referencia las prácticas de "
+    r"(?P<marco>.+?)\."
+)
+
+
+def _texto_de_ejemplo(prompt: str) -> str | None:
+    """
+    Redacción de ejemplo, determinística y sin llamada a ningún LLM: extrae
+    los datos ya calculados por el motor (nombres de marco, NA, brechas,
+    niveles) que el propio prompt trae embebidos, y arma con ellos un texto
+    ilustrativo de cómo se vería la redacción real una vez conectado
+    ANTHROPIC_API_KEY. No inventa ningún valor que no haya sido ya calculado
+    por las reglas determinísticas del motor.
+    """
+    m = _RE_RESUMEN.search(prompt)
+    if m:
+        return (
+            f"El diagnóstico de {m['org']} identificó {m['n']} de {m['m']} capacidades "
+            "con brecha activa respecto de los niveles objetivo definidos por el "
+            f"consultor. A partir de la cobertura funcional y de los factores de "
+            f"adecuación evaluados, el sistema recomienda un marco de tipo "
+            f"{m['tipo']} ({m['marcos']}), cuyo detalle y hoja de ruta de "
+            "implementación se presentan a continuación."
+        )
+
+    m = _RE_RECOMENDACION_COMBINADA.search(prompt)
+    if m:
+        return (
+            f"{m['a_nombre']} y {m['b_nombre']} obtuvieron niveles de adecuación "
+            f"próximos entre sí (NA={m['a_na']} y NA={m['b_na']} respectivamente), "
+            f"por lo que se recomienda su aplicación conjunta. {m['a_nombre']} aporta "
+            "la cobertura funcional más amplia sobre las capacidades con mayor "
+            f"brecha, mientras que {m['b_nombre']} complementa los factores de "
+            f"adecuación en los que {m['a_nombre']} presenta menor fortaleza "
+            "relativa; la combinación reduce el riesgo de adoptar un único marco "
+            "que no cubra la totalidad de las necesidades relevadas."
+        )
+
+    m = _RE_RECOMENDACION_INDIVIDUAL.search(prompt)
+    if m:
+        return (
+            f"{m['nombre']} obtuvo el mayor nivel de adecuación entre las "
+            f"alternativas evaluadas (NA={m['na']}), por lo que se recomienda su "
+            "adopción de forma individual. Su cobertura funcional sobre las "
+            "capacidades con brecha activa, junto con un perfil de adopción "
+            "compatible con el contexto organizacional relevado, lo posicionan "
+            "como la alternativa más sólida frente al resto de los marcos "
+            "analizados."
+        )
+
+    m = _RE_ACCION_ROADMAP.search(prompt)
+    if m:
+        return (
+            f"Diseñar e implementar, con base en las prácticas de {m['marco']}, "
+            f"un plan de mejora para «{m['cap']}» que eleve su nivel de "
+            f"{m['ea']} a {m['eo']} (brecha actual: {m['brecha']})."
+        )
+
+    return None
 
 
 class MockLLMClient(LLMClient):
@@ -89,10 +165,13 @@ class MockLLMClient(LLMClient):
         return pesos, justificacion
 
     def generar_texto(self, prompt: str, contexto: dict) -> str:
-        # Texto plantilla, sin llamada a ningún modelo externo ni eco del
-        # prompt (que está pensado para un LLM, no para mostrarse tal cual
-        # en la interfaz): solo se usa, si está disponible, un dato simple
-        # del contexto para que el texto no sea idéntico en cada tarjeta.
+        # Redacción de ejemplo determinística (ver _texto_de_ejemplo): usa los
+        # datos que el motor ya calculó y que el prompt trae embebidos, sin
+        # llamar a ningún modelo externo. Si el prompt no coincide con ninguno
+        # de los patrones conocidos, se avisa explícitamente que es simulado.
+        ejemplo = _texto_de_ejemplo(prompt)
+        if ejemplo:
+            return f"{ejemplo}\n\n[Redacción de ejemplo — conectá ANTHROPIC_API_KEY para una redacción real.]"
         detalle = contexto.get("capacidad") or contexto.get("organizacion")
         sujeto = f" para «{detalle}»" if detalle else ""
         return (
