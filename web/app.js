@@ -1029,25 +1029,14 @@ async function renderPerfil(orgId) {
       <div style="display:grid; grid-template-columns:1.35fr 1fr; gap:22px; align-items:start;">
         <div style="display:flex; flex-direction:column; gap:22px;">
           <div class="card elev-sm" style="padding:26px;">
-            <h4 style="margin-bottom:12px;">Prioridades estratégicas declaradas</h4>
-            <div style="display:flex; flex-direction:column; gap:14px;">
-              ${
-                org.prioridades && org.prioridades.length
-                  ? org.prioridades
-                      .map(
-                        (p, i) => `
-                <div style="display:flex; gap:14px; align-items:flex-start;">
-                  <div style="width:26px; height:26px; flex:none; border-radius:50%; background:var(--color-accent-200); color:var(--color-accent-800); display:grid; place-items:center; font-family:var(--font-heading); font-size:12px;">${i + 1}</div>
-                  <div style="flex:1;">
-                    <div style="font-size:14px; font-weight:600;">${esc(p.texto)}</div>
-                    ${p.descripcion ? `<div class="text-muted" style="font-size:12px;">${esc(p.descripcion)}</div>` : ""}
-                  </div>
-                  ${p.horizonte ? `<span class="tag tag-neutral">${esc(p.horizonte)}</span>` : ""}
-                </div>`
-                      )
-                      .join("")
-                  : `<p class="text-muted" style="margin:0;">No se declararon prioridades estratégicas.</p>`
-              }
+            <h4 style="margin-bottom:14px;">Ficha</h4>
+            <div style="display:flex; flex-direction:column; gap:12px; font-size:13px;">
+              <div style="display:flex; justify-content:space-between; gap:16px;"><span class="text-muted">Entorno tecnológico</span><strong>${org.entorno_tecnologico_nivel} · ${esc(ENTORNO_LABELS[org.entorno_tecnologico_nivel])}</strong></div>
+              <div style="display:flex; justify-content:space-between; gap:16px;"><span class="text-muted">Nivel de regulación</span><strong>${esc(org.nivel_regulacion)}</strong></div>
+              <div style="display:flex; justify-content:space-between; gap:16px;"><span class="text-muted">Código postal</span><strong>${esc(org.codigo_postal || "—")}</strong></div>
+              <div style="display:flex; justify-content:space-between; gap:16px;"><span class="text-muted">Correo</span><strong>${esc(org.email || "—")}</strong></div>
+              <div style="display:flex; justify-content:space-between; gap:16px;"><span class="text-muted">Teléfono</span><strong>${esc(org.telefono || "—")}</strong></div>
+              <div style="display:flex; justify-content:space-between; gap:16px;"><span class="text-muted">Alta</span><strong>${fmtFecha(org.creado_en)}</strong></div>
             </div>
           </div>
           <div class="card elev-sm" style="padding:26px;">
@@ -1074,38 +1063,52 @@ async function renderPerfil(orgId) {
               }
             </div>
           </div>
-          <div class="card elev-sm" style="padding:26px;">
-            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px;">
-              <h4 style="margin:0;">Documentos adjuntos</h4>
-              <label class="btn btn-ghost" for="input-documentos-perfil" style="cursor:pointer; margin:0;">${icon("plus", 15)}Agregar</label>
-              <input type="file" id="input-documentos-perfil" multiple style="display:none;">
-            </div>
-            <p class="text-muted" style="font-size:13px; margin:0 0 14px;">Relevamientos, organigramas, políticas u otra documentación cargada al registrar la organización.</p>
-            <div style="display:flex; flex-direction:column; gap:8px;">
-              ${documentosDe(orgId)
-                .map(
-                  (d, i) => `<div class="row-card" style="display:flex; align-items:center; gap:14px; padding:12px 18px; border-radius:22px; background:var(--color-bg);">
-                <span style="flex:1; font-size:13px;">📄 ${esc(d)}</span>
-                <button class="btn btn-ghost" type="button" data-quitar-doc-perfil="${i}">Quitar</button>
-              </div>`
-                )
-                .join("")}
-            </div>
-          </div>
         </div>
         <div style="display:flex; flex-direction:column; gap:22px;">
           <div class="card elev-sm" style="padding:26px;">
-            <h4 style="margin-bottom:14px;">Ficha</h4>
-            <div style="display:flex; flex-direction:column; gap:12px; font-size:13px;">
-              <div style="display:flex; justify-content:space-between; gap:16px;"><span class="text-muted">Entorno tecnológico</span><strong>${org.entorno_tecnologico_nivel} · ${esc(ENTORNO_LABELS[org.entorno_tecnologico_nivel])}</strong></div>
-              <div style="display:flex; justify-content:space-between; gap:16px;"><span class="text-muted">Nivel de regulación</span><strong>${esc(org.nivel_regulacion)}</strong></div>
-              <div style="display:flex; justify-content:space-between; gap:16px;"><span class="text-muted">Código postal</span><strong>${esc(org.codigo_postal || "—")}</strong></div>
-              <div style="display:flex; justify-content:space-between; gap:16px;"><span class="text-muted">Correo</span><strong>${esc(org.email || "—")}</strong></div>
-              <div style="display:flex; justify-content:space-between; gap:16px;"><span class="text-muted">Teléfono</span><strong>${esc(org.telefono || "—")}</strong></div>
-              <div style="display:flex; justify-content:space-between; gap:16px;"><span class="text-muted">Alta</span><strong>${fmtFecha(org.creado_en)}</strong></div>
+            <h4 style="margin-bottom:12px;">Prioridades estratégicas declaradas</h4>
+            <div style="display:flex; flex-direction:column; gap:14px;">
+              ${
+                org.prioridades && org.prioridades.length
+                  ? org.prioridades
+                      .map(
+                        (p, i) => `
+                <div style="display:flex; gap:14px; align-items:flex-start;">
+                  <div style="width:26px; height:26px; flex:none; border-radius:50%; background:var(--color-accent-200); color:var(--color-accent-800); display:grid; place-items:center; font-family:var(--font-heading); font-size:12px;">${i + 1}</div>
+                  <div style="flex:1;">
+                    <div style="font-size:14px; font-weight:600;">${esc(p.texto)}</div>
+                    ${p.descripcion ? `<div class="text-muted" style="font-size:12px;">${esc(p.descripcion)}</div>` : ""}
+                  </div>
+                  ${p.horizonte ? `<span class="tag tag-neutral">${esc(p.horizonte)}</span>` : ""}
+                </div>`
+                      )
+                      .join("")
+                  : `<p class="text-muted" style="margin:0;">No se declararon prioridades estratégicas.</p>`
+              }
             </div>
           </div>
           ${recomendacionHtml}
+          <div class="card elev-sm" style="padding:18px 22px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px;">
+              <h5 style="margin:0;">Documentos adjuntos</h5>
+              <label class="btn btn-ghost" for="input-documentos-perfil" style="cursor:pointer; margin:0; font-size:12px; padding:4px 10px;">${icon("plus", 13)}Agregar</label>
+              <input type="file" id="input-documentos-perfil" multiple style="display:none;">
+            </div>
+            <div style="display:flex; flex-direction:column; gap:6px; margin-top:10px;">
+              ${
+                documentosDe(orgId).length
+                  ? documentosDe(orgId)
+                      .map(
+                        (d, i) => `<div style="display:flex; align-items:center; gap:8px; padding:7px 12px; border-radius:999px; background:var(--color-bg); font-size:12px;">
+                <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📄 ${esc(d)}</span>
+                <button class="btn btn-icon btn-ghost" type="button" data-quitar-doc-perfil="${i}" style="width:22px; height:22px; font-size:11px;" title="Quitar">✕</button>
+              </div>`
+                      )
+                      .join("")
+                  : `<p class="text-muted" style="font-size:12px; margin:0;">Sin documentos cargados.</p>`
+              }
+            </div>
+          </div>
         </div>
       </div>
     </div>`;
