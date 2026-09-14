@@ -61,6 +61,8 @@ def usuario_a_dict(usuario: Usuario) -> dict:
         "email": usuario.email,
         "nombre": usuario.nombre,
         "rol": usuario.rol.value if hasattr(usuario.rol, "value") else usuario.rol,
+        "activo": usuario.activo,
+        "creado_en": usuario.creado_en.isoformat(),
     }
 
 

@@ -97,6 +97,10 @@ function getUsuario() {
 function estaAutenticado() {
   return !!leerSesion("token");
 }
+function esAdmin() {
+  const u = getUsuario();
+  return !!u && u.rol === "ADMIN";
+}
 function cerrarSesion() {
   localStorage.removeItem("token");
   localStorage.removeItem("usuario");
@@ -275,7 +279,8 @@ async function route() {
         await renderMarcos();
         break;
       case "ajustes":
-        await renderAjustes();
+        if (params[0] === "usuarios") await renderUsuarios();
+        else await renderAjustes();
         break;
       default:
         navigate("#/menu");
@@ -1801,7 +1806,13 @@ async function renderMarcos() {
 async function renderAjustes() {
   const usuario = getUsuario() || {};
   const items = [
-    { titulo: "Usuarios y roles", desc: "Alta de consultores y administradores, permisos por organización." },
+    {
+      titulo: "Usuarios y roles",
+      desc: "Alta de consultores y administradores, activación y desactivación de cuentas.",
+      disponible: esAdmin(),
+      href: "#/ajustes/usuarios",
+      soloAdmin: true,
+    },
     { titulo: "Base de conocimiento de marcos", desc: "Administración de marcos, versiones y matriz de correspondencia." },
     { titulo: "Umbrales de configuración", desc: "Tramos de tamaño de organización y ponderación de factores." },
     { titulo: "Componente de redacción asistida", desc: "Proveedor y temperatura del modelo empleado en las justificaciones." },
@@ -1814,12 +1825,12 @@ async function renderAjustes() {
         ${items
           .map(
             (s) => `
-          <div class="card row-card elev-sm" style="flex-direction:row; align-items:center; gap:20px; padding:22px 26px;">
+          <div class="card row-card elev-sm" style="flex-direction:row; align-items:center; gap:20px; padding:22px 26px;${s.disponible ? " cursor:pointer;" : ""}"${s.disponible ? ` data-nav="${s.href}"` : ""}>
             <div style="flex:1;">
               <div style="font-family:var(--font-heading); font-size:17px;">${esc(s.titulo)}</div>
-              <div class="text-muted" style="font-size:13px;">${esc(s.desc)}</div>
+              <div class="text-muted" style="font-size:13px;">${esc(s.desc)}${s.soloAdmin && !s.disponible ? " (requiere rol de administrador)" : ""}</div>
             </div>
-            <span class="tag tag-neutral">Próximo incremento</span>
+            ${s.disponible ? `<span class="tag tag-accent-2">Abrir →</span>` : `<span class="tag tag-neutral">${s.soloAdmin ? "Solo administradores" : "Próximo incremento"}</span>`}
           </div>`
           )
           .join("")}
@@ -1827,7 +1838,169 @@ async function renderAjustes() {
       <div style="margin-top:30px; padding:22px 26px; border-radius:30px; background:var(--color-accent-100); font-size:13px; color:var(--color-accent-900);">
         Los cálculos de brechas, cobertura, factores de adecuación y nivel de adecuación se resuelven mediante reglas explícitas y reproducibles. El componente de inteligencia artificial se limita a redactar justificaciones en lenguaje natural y no determina ningún valor numérico.
       </div>
-      <p class="text-muted" style="font-size:12px; margin-top:18px;">Sesión de: ${esc(usuario.nombre || "—")}</p>
+      <p class="text-muted" style="font-size:12px; margin-top:18px;">Sesión de: ${esc(usuario.nombre || "—")} (${esc(usuario.rol || "—")})</p>
     </div>`;
   await mountScreen("ajustes", html);
+}
+
+// ---------------------------------------------------------------------------
+// Pantalla: usuarios y roles (solo administradores)
+// ---------------------------------------------------------------------------
+
+const nuevoUsuarioState = { mostrando: false, nombre: "", email: "", password: "", rol: "CONSULTANT", error: null, guardando: false };
+
+async function renderUsuarios() {
+  if (!esAdmin()) {
+    await mountScreen(
+      "ajustes",
+      `<div style="max-width:640px;"><div class="banner banner-error">Esta sección requiere rol de administrador.</div>
+      <button class="btn btn-ghost" style="margin-top:14px;" data-nav="#/ajustes">← Volver a Ajustes</button></div>`
+    );
+    return;
+  }
+  await mountScreen("ajustes", `<div style="max-width:900px;"><div class="skeleton-row"></div></div>`);
+  const usuarios = await api("GET", "/usuarios");
+  await pintarUsuarios(usuarios);
+}
+
+async function pintarUsuarios(usuarios) {
+  const s = nuevoUsuarioState;
+  const yo = getUsuario() || {};
+  const html = `
+    <div style="max-width:900px;">
+      <button class="btn btn-ghost" style="margin-bottom:14px;" data-nav="#/ajustes">← Volver a Ajustes</button>
+      <div style="display:flex; align-items:flex-end; justify-content:space-between; gap:24px; margin-bottom:26px;">
+        <div>
+          <h1 style="font-size:40px; margin-bottom:6px;">Usuarios y roles</h1>
+          <p class="text-muted" style="font-size:15px; margin:0;">${usuarios.length} usuario(s) registrado(s).</p>
+        </div>
+        <button class="btn btn-primary" style="min-height:42px;" id="btn-nuevo-usuario">${icon("plus", 17)}Nuevo usuario</button>
+      </div>
+      ${
+        s.mostrando
+          ? `
+        <form id="form-nuevo-usuario" class="card elev-sm" style="padding:26px; gap:18px; margin-bottom:22px;">
+          <h4 style="margin:0;">Nuevo usuario</h4>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:18px;">
+            <div class="field"><label>Nombre completo *</label><input class="input" name="nombre" value="${esc(s.nombre)}" required></div>
+            <div class="field"><label>Correo electrónico *</label><input class="input" type="email" name="email" value="${esc(s.email)}" required></div>
+            <div class="field"><label>Contraseña inicial *</label><input class="input" type="password" name="password" value="${esc(s.password)}" required minlength="8"></div>
+            <div class="field">
+              <label>Rol</label>
+              ${segControl("rol", [{ value: "CONSULTANT", label: "Consultor" }, { value: "ADMIN", label: "Administrador" }], s.rol)}
+            </div>
+          </div>
+          ${s.error ? `<div class="banner banner-error">${esc(s.error)}</div>` : ""}
+          <div style="display:flex; justify-content:flex-end; gap:10px;">
+            <button class="btn btn-ghost" type="button" id="btn-cancelar-nuevo-usuario">Cancelar</button>
+            <button class="btn btn-primary" type="submit" ${s.guardando ? "disabled" : ""}>${s.guardando ? '<span class="spinner"></span>' : "Crear usuario"}</button>
+          </div>
+        </form>`
+          : ""
+      }
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        ${usuarios
+          .map(
+            (u) => `
+          <div class="row-card card elev-sm" style="flex-direction:row; align-items:center; gap:18px; padding:18px 24px;">
+            <div style="width:40px; height:40px; flex:none; border-radius:50%; background:var(--color-accent-200); display:grid; place-items:center; font-family:var(--font-heading); font-size:14px; color:var(--color-accent-800);">${esc(siglas(u.nombre))}</div>
+            <div style="flex:1; min-width:0;">
+              <div style="font-size:14px; font-weight:600;">${esc(u.nombre)}${u.id === yo.id ? " (vos)" : ""}</div>
+              <div class="text-muted" style="font-size:12px;">${esc(u.email)}</div>
+            </div>
+            <span class="tag ${u.rol === "ADMIN" ? "tag-accent" : "tag-neutral"}">${u.rol === "ADMIN" ? "Administrador" : "Consultor"}</span>
+            <span class="tag ${u.activo ? "tag-accent-2" : "tag-outline"}">${u.activo ? "Activo" : "Inactivo"}</span>
+            <button class="btn btn-ghost" data-cambiar-rol="${u.id}" data-rol-actual="${u.rol}" ${u.id === yo.id ? "disabled title='No podés cambiar tu propio rol'" : ""}>
+              ${u.rol === "ADMIN" ? "Quitar admin" : "Hacer admin"}
+            </button>
+            <button class="btn btn-ghost" data-toggle-activo="${u.id}" data-activo-actual="${u.activo}" ${u.id === yo.id ? "disabled title='No podés desactivarte a vos mismo'" : ""}>
+              ${u.activo ? "Desactivar" : "Activar"}
+            </button>
+          </div>`
+          )
+          .join("")}
+      </div>
+    </div>`;
+  await mountScreen("ajustes", html);
+  bindUsuariosEvents(usuarios);
+}
+
+function bindUsuariosEvents(usuarios) {
+  const s = nuevoUsuarioState;
+
+  const btnNuevo = document.getElementById("btn-nuevo-usuario");
+  if (btnNuevo) btnNuevo.addEventListener("click", () => {
+    s.mostrando = true;
+    pintarUsuarios(usuarios);
+  });
+
+  const form = document.getElementById("form-nuevo-usuario");
+  if (form) {
+    form.querySelectorAll("input[name]").forEach((el) => el.addEventListener("input", () => {}));
+    form.querySelectorAll("[data-seg]").forEach((seg) => {
+      seg.querySelectorAll("[data-seg-opt]").forEach((opt) => {
+        opt.addEventListener("click", () => {
+          const fd = new FormData(form);
+          s.nombre = fd.get("nombre") || "";
+          s.email = fd.get("email") || "";
+          s.password = fd.get("password") || "";
+          s.rol = opt.getAttribute("data-seg-opt");
+          pintarUsuarios(usuarios);
+        });
+      });
+    });
+    document.getElementById("btn-cancelar-nuevo-usuario").addEventListener("click", () => {
+      Object.assign(s, { mostrando: false, nombre: "", email: "", password: "", rol: "CONSULTANT", error: null });
+      pintarUsuarios(usuarios);
+    });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      s.nombre = fd.get("nombre") || "";
+      s.email = fd.get("email") || "";
+      s.password = fd.get("password") || "";
+      s.guardando = true;
+      s.error = null;
+      await pintarUsuarios(usuarios);
+      try {
+        await api("POST", "/usuarios", { nombre: s.nombre, email: s.email, password: s.password, rol: s.rol });
+        toast("Usuario creado correctamente.");
+        Object.assign(s, { mostrando: false, nombre: "", email: "", password: "", rol: "CONSULTANT", guardando: false, error: null });
+        const actualizados = await api("GET", "/usuarios");
+        await pintarUsuarios(actualizados);
+      } catch (err) {
+        s.guardando = false;
+        s.error = err.message;
+        await pintarUsuarios(usuarios);
+      }
+    });
+  }
+
+  document.querySelectorAll("[data-cambiar-rol]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const userId = btn.getAttribute("data-cambiar-rol");
+      const nuevoRol = btn.getAttribute("data-rol-actual") === "ADMIN" ? "CONSULTANT" : "ADMIN";
+      try {
+        await api("PATCH", `/usuarios/${userId}`, { rol: nuevoRol });
+        const actualizados = await api("GET", "/usuarios");
+        await pintarUsuarios(actualizados);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-toggle-activo]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const userId = btn.getAttribute("data-toggle-activo");
+      const activoActual = btn.getAttribute("data-activo-actual") === "true";
+      try {
+        await api("PATCH", `/usuarios/${userId}`, { activo: !activoActual });
+        const actualizados = await api("GET", "/usuarios");
+        await pintarUsuarios(actualizados);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  });
 }

@@ -23,7 +23,10 @@ def seed_usuario_demo() -> None:
             email=DEMO_EMAIL,
             nombre="Consultor de demostración",
             password_hash=hash_password(DEMO_PASSWORD),
-            rol=RolUsuario.CONSULTANT,
+            # Administrador para poder mostrar, en el mismo entorno de demo,
+            # la gestión de usuarios y roles (único usuario disponible al
+            # arrancar de cero).
+            rol=RolUsuario.ADMIN,
             activo=True,
         )
     )

@@ -358,3 +358,82 @@ def test_subir_documento_a_organizacion_inexistente(client, auth_headers):
         headers=auth_headers,
     )
     assert r.status_code == 404
+
+
+# --- Usuarios y roles (incremento 2) -----------------------------------------
+
+def test_usuario_demo_es_administrador(client):
+    """El usuario demo es ADMIN para poder mostrar la gestión de usuarios sin pasos previos."""
+    usuario = store.obtener_usuario_por_email(DEMO_EMAIL)
+    rol = usuario.rol.value if hasattr(usuario.rol, "value") else usuario.rol
+    assert rol == "ADMIN"
+
+
+def test_no_admin_no_puede_gestionar_usuarios(client, auth_headers):
+    """Un CONSULTANT recién creado no debe poder listar ni crear usuarios."""
+    r = client.post(
+        "/usuarios",
+        json={"email": "consultor1@tesis.local", "nombre": "Consultor Uno", "password": "Clave1234!", "rol": "CONSULTANT"},
+        headers=auth_headers,
+    )
+    assert r.status_code == 201
+    login = client.post("/auth/login", json={"email": "consultor1@tesis.local", "password": "Clave1234!"})
+    consultor_headers = {"Authorization": f"Bearer {login.json()['token']}"}
+
+    assert client.get("/usuarios", headers=consultor_headers).status_code == 403
+    assert client.post(
+        "/usuarios",
+        json={"email": "otro@tesis.local", "nombre": "Otro", "password": "Clave1234!"},
+        headers=consultor_headers,
+    ).status_code == 403
+
+
+def test_admin_crea_lista_y_edita_usuario(client, auth_headers):
+    r = client.post(
+        "/usuarios",
+        json={"email": "nuevo.consultor@tesis.local", "nombre": "Nueva Consultora", "password": "Clave1234!", "rol": "CONSULTANT"},
+        headers=auth_headers,
+    )
+    assert r.status_code == 201
+    creado = r.json()
+    assert creado["rol"] == "CONSULTANT"
+    assert creado["activo"] is True
+
+    r = client.get("/usuarios", headers=auth_headers)
+    assert r.status_code == 200
+    assert any(u["email"] == "nuevo.consultor@tesis.local" for u in r.json())
+
+    r = client.patch(f"/usuarios/{creado['id']}", json={"rol": "ADMIN", "activo": False}, headers=auth_headers)
+    assert r.status_code == 200
+    assert r.json()["rol"] == "ADMIN"
+    assert r.json()["activo"] is False
+
+    # un usuario desactivado no puede loguearse
+    r = client.post("/auth/login", json={"email": "nuevo.consultor@tesis.local", "password": "Clave1234!"})
+    assert r.status_code == 401
+
+
+def test_no_puede_quitarse_a_si_mismo_el_rol_admin(client, auth_headers):
+    me = client.get("/auth/me", headers=auth_headers).json()
+    r = client.patch(f"/usuarios/{me['id']}", json={"rol": "CONSULTANT"}, headers=auth_headers)
+    assert r.status_code == 422
+
+
+def test_no_puede_desactivarse_a_si_mismo(client, auth_headers):
+    me = client.get("/auth/me", headers=auth_headers).json()
+    r = client.patch(f"/usuarios/{me['id']}", json={"activo": False}, headers=auth_headers)
+    assert r.status_code == 422
+
+
+def test_email_duplicado_al_crear_usuario(client, auth_headers):
+    client.post(
+        "/usuarios",
+        json={"email": "duplicado@tesis.local", "nombre": "Uno", "password": "Clave1234!"},
+        headers=auth_headers,
+    )
+    r = client.post(
+        "/usuarios",
+        json={"email": "duplicado@tesis.local", "nombre": "Dos", "password": "Clave1234!"},
+        headers=auth_headers,
+    )
+    assert r.status_code == 409

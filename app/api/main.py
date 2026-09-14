@@ -19,7 +19,7 @@ import json
 import re
 from contextlib import asynccontextmanager
 
-from pydantic import BaseModel, EmailStr, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -40,6 +40,7 @@ from app.core.models import (
     Organizacion,
     PrioridadEstrategica,
     RespuestaRelevamiento,
+    RolUsuario,
     Usuario,
     AuditEvent,
     derivar_categoria_tamano,
@@ -77,6 +78,17 @@ async def require_auth(request: Request) -> Usuario | JSONResponse:
     return usuario
 
 
+async def require_admin(request: Request) -> Usuario | JSONResponse:
+    """Como require_auth, pero exige además el rol ADMIN (gestión de usuarios)."""
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    rol = usuario.rol.value if hasattr(usuario.rol, "value") else usuario.rol
+    if rol != "ADMIN":
+        return JSONResponse({"error": "Se requiere rol de administrador"}, status_code=403)
+    return usuario
+
+
 class LoginIn(BaseModel):
     email: str = Field(min_length=1)
     password: str = Field(min_length=1)
@@ -105,6 +117,106 @@ async def me(request: Request):
     if isinstance(usuario, JSONResponse):
         return usuario
     return JSONResponse(usuario_a_dict(usuario))
+
+
+# ---------------------------------------------------------------------------
+# Usuarios y roles (administración, RF-XX del incremento 2)
+# ---------------------------------------------------------------------------
+
+class UsuarioCrearIn(BaseModel):
+    email: str = Field(min_length=1)
+    nombre: str = Field(min_length=1)
+    password: str = Field(min_length=8)
+    rol: str = "CONSULTANT"  # "CONSULTANT" | "ADMIN"
+
+    @field_validator("email")
+    @classmethod
+    def _email_valido(cls, v):
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", v):
+            raise ValueError("email con formato inválido")
+        return v
+
+    @field_validator("rol")
+    @classmethod
+    def _rol_valido(cls, v):
+        if v not in ("CONSULTANT", "ADMIN"):
+            raise ValueError("rol debe ser 'CONSULTANT' o 'ADMIN'")
+        return v
+
+
+class UsuarioEditarIn(BaseModel):
+    nombre: str | None = None
+    rol: str | None = None
+    activo: bool | None = None
+    password: str | None = Field(default=None, min_length=8)
+
+    @field_validator("rol")
+    @classmethod
+    def _rol_valido(cls, v):
+        if v is not None and v not in ("CONSULTANT", "ADMIN"):
+            raise ValueError("rol debe ser 'CONSULTANT' o 'ADMIN'")
+        return v
+
+
+async def listar_usuarios_endpoint(request: Request):
+    usuario = await require_admin(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    return JSONResponse([usuario_a_dict(u) for u in store.listar_usuarios()])
+
+
+async def crear_usuario_endpoint(request: Request):
+    admin = await require_admin(request)
+    if isinstance(admin, JSONResponse):
+        return admin
+    body, error = await _body(request, UsuarioCrearIn)
+    if error:
+        return error
+    email = body.email.strip().lower()
+    if store.obtener_usuario_por_email(email) is not None:
+        return JSONResponse({"error": "Ya existe un usuario con ese correo."}, status_code=409)
+    nuevo = Usuario(
+        email=email,
+        nombre=body.nombre,
+        password_hash=hash_password(body.password),
+        rol=RolUsuario(body.rol),
+        activo=True,
+    )
+    nuevo = store.crear_usuario(nuevo)
+    store.registrar_auditoria(AuditEvent(entidad="usuario", entidad_id=nuevo.id, accion="crear", usuario_id=admin.id))
+    return JSONResponse(usuario_a_dict(nuevo), status_code=201)
+
+
+async def editar_usuario_endpoint(request: Request):
+    admin = await require_admin(request)
+    if isinstance(admin, JSONResponse):
+        return admin
+    user_id = request.path_params["user_id"]
+    existente = store.obtener_usuario(user_id)
+    if not existente:
+        return JSONResponse({"error": "usuario no encontrado"}, status_code=404)
+
+    body, error = await _body(request, UsuarioEditarIn)
+    if error:
+        return error
+
+    if existente.id == admin.id and body.activo is False:
+        return JSONResponse({"error": "No podés desactivar tu propio usuario."}, status_code=422)
+    if existente.id == admin.id and body.rol == "CONSULTANT":
+        return JSONResponse({"error": "No podés quitarte a vos mismo el rol de administrador."}, status_code=422)
+
+    actualizado = Usuario(
+        id=existente.id,
+        email=existente.email,
+        nombre=body.nombre if body.nombre is not None else existente.nombre,
+        password_hash=hash_password(body.password) if body.password else existente.password_hash,
+        rol=RolUsuario(body.rol) if body.rol is not None else existente.rol,
+        activo=body.activo if body.activo is not None else existente.activo,
+        creado_en=existente.creado_en,
+    )
+    actualizado = store.editar_usuario(actualizado)
+    store.registrar_auditoria(AuditEvent(entidad="usuario", entidad_id=actualizado.id, accion="editar", usuario_id=admin.id))
+    return JSONResponse(usuario_a_dict(actualizado))
 
 
 # ---------------------------------------------------------------------------
@@ -701,6 +813,9 @@ routes = [
     Route("/auth/login", login, methods=["POST"]),
     Route("/auth/logout", logout, methods=["POST"]),
     Route("/auth/me", me, methods=["GET"]),
+    Route("/usuarios", listar_usuarios_endpoint, methods=["GET"]),
+    Route("/usuarios", crear_usuario_endpoint, methods=["POST"]),
+    Route("/usuarios/{user_id}", editar_usuario_endpoint, methods=["PATCH"]),
     Route("/capacidades", listar_capacidades),
     Route("/marcos", listar_marcos),
     Route("/organizaciones", crear_organizacion, methods=["POST"]),

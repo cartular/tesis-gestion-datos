@@ -280,6 +280,24 @@ class SQLStore:
             row = s.get(UserORM, user_id)
             return _usuario_de_orm(row) if row else None
 
+    def listar_usuarios(self) -> list[Usuario]:
+        with self._session() as s:
+            filas = s.execute(select(UserORM).order_by(UserORM.creado_en)).scalars().all()
+            return [_usuario_de_orm(r) for r in filas]
+
+    def editar_usuario(self, usuario: Usuario) -> Usuario:
+        with self._session() as s:
+            row = s.get(UserORM, usuario.id)
+            if row is None:
+                raise ValueError(f"Usuario {usuario.id} no encontrado")
+            row.nombre = usuario.nombre
+            row.rol = usuario.rol.value if hasattr(usuario.rol, "value") else usuario.rol
+            row.activo = usuario.activo
+            row.password_hash = usuario.password_hash
+            s.commit()
+            s.refresh(row)
+            return _usuario_de_orm(row)
+
     # --- Organizaciones ----------------------------------------------------
     def crear_organizacion(self, org: Organizacion) -> Organizacion:
         with self._session() as s:
