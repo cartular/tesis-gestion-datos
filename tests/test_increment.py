@@ -10,6 +10,7 @@ import tempfile
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.name}"
+os.environ["UPLOADS_DIR"] = tempfile.mkdtemp()
 
 import pytest  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
@@ -285,3 +286,75 @@ def test_preserva_logica_existente_de_calculo(client, auth_headers):
     ranking = evaluar_marcos(brechas, org, MockLLMClient())
     for r in ranking:
         assert 1.0 <= r.nivel_adecuacion <= 3.0
+
+
+# --- Documentos de respaldo (incremento 2) -----------------------------------
+
+def _crear_org(client, auth_headers, nombre="Org con Documentos"):
+    r = client.post("/organizaciones", json=_payload_organizacion(nombre=nombre), headers=auth_headers)
+    assert r.status_code == 201
+    return r.json()
+
+
+def test_subir_y_listar_documento(client, auth_headers):
+    org = _crear_org(client, auth_headers, "Org Documentos Subida")
+    r = client.post(
+        f"/organizaciones/{org['id']}/documentos",
+        files={"archivo": ("relevamiento.pdf", b"contenido de prueba", "application/pdf")},
+        headers=auth_headers,
+    )
+    assert r.status_code == 201
+    doc = r.json()
+    assert doc["nombre_original"] == "relevamiento.pdf"
+    assert doc["tamano_bytes"] == len(b"contenido de prueba")
+
+    r = client.get(f"/organizaciones/{org['id']}/documentos", headers=auth_headers)
+    assert r.status_code == 200
+    assert len(r.json()) == 1
+    assert r.json()[0]["id"] == doc["id"]
+
+
+def test_descargar_documento_devuelve_el_mismo_contenido(client, auth_headers):
+    org = _crear_org(client, auth_headers, "Org Documentos Descarga")
+    contenido = b"%PDF-1.4 contenido real de prueba"
+    subida = client.post(
+        f"/organizaciones/{org['id']}/documentos",
+        files={"archivo": ("informe.pdf", contenido, "application/pdf")},
+        headers=auth_headers,
+    ).json()
+
+    r = client.get(f"/organizaciones/{org['id']}/documentos/{subida['id']}", headers=auth_headers)
+    assert r.status_code == 200
+    assert r.content == contenido
+
+
+def test_eliminar_documento(client, auth_headers):
+    org = _crear_org(client, auth_headers, "Org Documentos Eliminar")
+    subida = client.post(
+        f"/organizaciones/{org['id']}/documentos",
+        files={"archivo": ("borrar.pdf", b"x", "application/pdf")},
+        headers=auth_headers,
+    ).json()
+
+    r = client.delete(f"/organizaciones/{org['id']}/documentos/{subida['id']}", headers=auth_headers)
+    assert r.status_code == 200
+
+    r = client.get(f"/organizaciones/{org['id']}/documentos", headers=auth_headers)
+    assert r.json() == []
+    # el archivo en disco también se elimina
+    r = client.get(f"/organizaciones/{org['id']}/documentos/{subida['id']}", headers=auth_headers)
+    assert r.status_code == 404
+
+
+def test_documentos_requieren_autenticacion(client):
+    assert client.post("/organizaciones/cualquiera/documentos").status_code == 401
+    assert client.get("/organizaciones/cualquiera/documentos").status_code == 401
+
+
+def test_subir_documento_a_organizacion_inexistente(client, auth_headers):
+    r = client.post(
+        "/organizaciones/no-existe/documentos",
+        files={"archivo": ("x.pdf", b"x", "application/pdf")},
+        headers=auth_headers,
+    )
+    assert r.status_code == 404

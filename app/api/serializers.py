@@ -1,11 +1,24 @@
 """Conversión de entidades de dominio (dataclasses) a diccionarios JSON-serializables."""
 from app.core.models import (
     ENTORNO_TECNOLOGICO_LABELS,
+    Documento,
     Evaluacion,
     Organizacion,
     ResultadoConsolidado,
     Usuario,
 )
+
+
+def documento_a_dict(doc: Documento) -> dict:
+    return {
+        "id": doc.id,
+        "organizacion_id": doc.organizacion_id,
+        "nombre_original": doc.nombre_original,
+        "tipo_mime": doc.tipo_mime,
+        "tamano_bytes": doc.tamano_bytes,
+        "creado_en": doc.creado_en.isoformat(),
+        "creado_por": doc.creado_por,
+    }
 
 
 def organizacion_a_dict(org: Organizacion, evaluaciones_count: int = 0, ultima_evaluacion: str | None = None) -> dict:

@@ -82,6 +82,10 @@ fiel al mockup "Herramienta de Marcos"): se abre sola al entrar a
 `http://localhost:8000/`. La interfaz previa en Streamlit se conserva en
 `ui/` y sigue funcionando igual que antes, como alternativa:
 
+Los documentos de respaldo adjuntados a una organización se guardan en el
+sistema de archivos local, en `./uploads/` (configurable con la variable de
+entorno `UPLOADS_DIR`), no en la base de datos ni en git.
+
 ```bash
 # Terminal aparte, con la API ya corriendo
 export API_URL=http://localhost:8000   # en Windows (PowerShell): $env:API_URL="http://localhost:8000"

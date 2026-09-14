@@ -61,6 +61,28 @@ async function api(method, path, body) {
   return data;
 }
 
+async function apiUpload(path, file) {
+  const fd = new FormData();
+  fd.append("archivo", file);
+  const resp = await fetch(path, { method: "POST", headers: authHeaders(), body: fd });
+  let data = null;
+  try {
+    data = await resp.json();
+  } catch (e) {
+    /* respuesta sin cuerpo */
+  }
+  if (resp.status === 401) {
+    cerrarSesion();
+    location.hash = "#/login";
+    throw new ApiError("Sesión expirada", 401, data);
+  }
+  if (!resp.ok) {
+    const msg = (data && (data.mensaje || data.error)) || `Error ${resp.status}`;
+    throw new ApiError(msg, resp.status, data);
+  }
+  return data;
+}
+
 // ---------------------------------------------------------------------------
 // Sesión
 // ---------------------------------------------------------------------------
@@ -777,8 +799,8 @@ function renderRegistrarPaso3() {
             s.documentos.length
               ? s.documentos
                   .map(
-                    (d, i) => `<div style="display:flex; align-items:center; gap:12px; padding:10px 16px; border-radius:999px; background:var(--color-bg);">
-                <span style="flex:1; font-size:13px;">📄 ${esc(d)}</span>
+                    (f, i) => `<div style="display:flex; align-items:center; gap:12px; padding:10px 16px; border-radius:999px; background:var(--color-bg);">
+                <span style="flex:1; font-size:13px;">📄 ${esc(f.name)}</span>
                 <button class="btn btn-icon btn-ghost" type="button" data-quitar-doc="${i}" title="Quitar">✕</button>
               </div>`
                   )
@@ -829,7 +851,7 @@ function renderRegistrarPaso4() {
           <h5 style="margin:18px 0 8px;">Documentos</h5>
           ${
             s.documentos.length
-              ? `<div style="display:flex; flex-direction:column; gap:6px;">${s.documentos.map((d) => `<div style="font-size:13px;">📄 ${esc(d)}</div>`).join("")}</div>`
+              ? `<div style="display:flex; flex-direction:column; gap:6px;">${s.documentos.map((f) => `<div style="font-size:13px;">📄 ${esc(f.name)}</div>`).join("")}</div>`
               : `<p class="text-muted" style="font-size:13px; margin:0;">Sin documentos adjuntos.</p>`
           }
         </div>
@@ -925,6 +947,13 @@ async function submitRegistrar() {
       confirmar_duplicado: !!s._confirmarDuplicado,
     };
     const org = await api("POST", "/organizaciones", payload);
+    for (const file of s.documentos) {
+      try {
+        await apiUpload(`/organizaciones/${org.id}/documentos`, file);
+      } catch (err) {
+        toast(`No se pudo adjuntar "${file.name}": ${err.message}`, true);
+      }
+    }
     toast("Organización registrada correctamente.");
     navigate(`#/organizaciones/${org.id}`);
   } catch (err) {
@@ -988,7 +1017,7 @@ function bindRegistrarEvents() {
     const inputDocs = document.getElementById("input-documentos");
     if (inputDocs) {
       inputDocs.addEventListener("change", () => {
-        Array.from(inputDocs.files || []).forEach((f) => s.documentos.push(f.name));
+        Array.from(inputDocs.files || []).forEach((f) => s.documentos.push(f));
         paintRegistrar();
       });
     }
@@ -1061,24 +1090,20 @@ function bindRegistrarEvents() {
 // Pantalla: perfil de organización
 // ---------------------------------------------------------------------------
 
-// Documentos adjuntados en el alta de la organización: todavía no hay
-// almacenamiento en el servidor para esto, así que se mantienen en memoria
-// del lado del cliente (por organización, dura mientras dure la sesión del
-// navegador) a modo de vista previa del diseño.
-const documentosPorOrg = {};
-function documentosDe(orgId) {
-  if (!documentosPorOrg[orgId]) {
-    documentosPorOrg[orgId] = ["Relevamiento inicial.pdf", "Organigrama.pdf"];
-  }
-  return documentosPorOrg[orgId];
+function fmtTamano(bytes) {
+  if (bytes == null) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 async function renderPerfil(orgId) {
   await mountScreen("organizaciones", `<div style="max-width:1080px;"><div class="skeleton-row"></div></div>`);
 
-  const [org, evaluaciones] = await Promise.all([
+  const [org, evaluaciones, documentos] = await Promise.all([
     api("GET", `/organizaciones/${orgId}`),
     api("GET", `/organizaciones/${orgId}/evaluaciones`),
+    api("GET", `/organizaciones/${orgId}/documentos`),
   ]);
 
   const activa = evaluaciones.find((e) => e.estado === "registro_informacion" || e.estado === "observado_reproceso");
@@ -1192,12 +1217,12 @@ async function renderPerfil(orgId) {
             </div>
             <div style="display:flex; flex-direction:column; gap:6px; margin-top:10px;">
               ${
-                documentosDe(orgId).length
-                  ? documentosDe(orgId)
+                documentos.length
+                  ? documentos
                       .map(
-                        (d, i) => `<div style="display:flex; align-items:center; gap:8px; padding:7px 12px; border-radius:999px; background:var(--color-bg); font-size:12px;">
-                <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">📄 ${esc(d)}</span>
-                <button class="btn btn-icon btn-ghost" type="button" data-quitar-doc-perfil="${i}" style="width:22px; height:22px; font-size:11px;" title="Quitar">✕</button>
+                        (d) => `<div style="display:flex; align-items:center; gap:8px; padding:7px 12px; border-radius:999px; background:var(--color-bg); font-size:12px;">
+                <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer;" data-descargar-doc="${d.id}" title="Descargar">📄 ${esc(d.nombre_original)} <span class="text-muted">(${fmtTamano(d.tamano_bytes)})</span></span>
+                <button class="btn btn-icon btn-ghost" type="button" data-quitar-doc-perfil="${d.id}" style="width:22px; height:22px; font-size:11px;" title="Quitar">✕</button>
               </div>`
                       )
                       .join("")
@@ -1213,15 +1238,47 @@ async function renderPerfil(orgId) {
 
   const inputDocsPerfil = document.getElementById("input-documentos-perfil");
   if (inputDocsPerfil) {
-    inputDocsPerfil.addEventListener("change", () => {
-      Array.from(inputDocsPerfil.files || []).forEach((f) => documentosDe(orgId).push(f.name));
+    inputDocsPerfil.addEventListener("change", async () => {
+      const archivos = Array.from(inputDocsPerfil.files || []);
+      for (const file of archivos) {
+        try {
+          await apiUpload(`/organizaciones/${orgId}/documentos`, file);
+        } catch (err) {
+          toast(`No se pudo adjuntar "${file.name}": ${err.message}`, true);
+        }
+      }
       renderPerfil(orgId);
     });
   }
   document.querySelectorAll("[data-quitar-doc-perfil]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      documentosDe(orgId).splice(parseInt(btn.getAttribute("data-quitar-doc-perfil"), 10), 1);
-      renderPerfil(orgId);
+    btn.addEventListener("click", async () => {
+      try {
+        await api("DELETE", `/organizaciones/${orgId}/documentos/${btn.getAttribute("data-quitar-doc-perfil")}`);
+        renderPerfil(orgId);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  });
+  document.querySelectorAll("[data-descargar-doc]").forEach((el) => {
+    el.addEventListener("click", async () => {
+      try {
+        const docId = el.getAttribute("data-descargar-doc");
+        const resp = await fetch(`/organizaciones/${orgId}/documentos/${docId}`, { headers: authHeaders() });
+        if (!resp.ok) throw new Error(`Error ${resp.status}`);
+        const blob = await resp.blob();
+        const nombre = (documentos.find((d) => d.id === docId) || {}).nombre_original || "documento";
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = nombre;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      } catch (err) {
+        toast("No se pudo descargar el documento.", true);
+      }
     });
   });
 

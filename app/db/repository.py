@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.models import (
     AuditEvent,
+    Documento,
     Evaluacion,
     EstadoEvaluacion,
     ObjetivoMejora,
@@ -41,6 +42,7 @@ from app.core.models import Brecha, ResultadoAdecuacion, ValoracionFactor, Nivel
 from app.db.engine import SessionLocal
 from app.db.orm import (
     AuditEventORM,
+    DocumentoORM,
     EvaluacionORM,
     ObjetivoORM,
     OrganizacionORM,
@@ -199,6 +201,19 @@ def _resultado_a_json(resultado: ResultadoConsolidado | None) -> str | None:
         "explicacion_general": resultado.explicacion_general,
     }
     return json.dumps(payload, default=_default)
+
+
+def _documento_de_orm(row: DocumentoORM) -> Documento:
+    return Documento(
+        id=row.id,
+        organizacion_id=row.organizacion_id,
+        nombre_original=row.nombre_original,
+        nombre_archivo=row.nombre_archivo,
+        tipo_mime=row.tipo_mime,
+        tamano_bytes=row.tamano_bytes,
+        creado_por=row.creado_por,
+        creado_en=row.creado_en,
+    )
 
 
 def _evaluacion_de_orm(row: EvaluacionORM) -> Evaluacion:
@@ -570,6 +585,46 @@ class SQLStore:
             )
             row = s.execute(stmt).unique().scalars().first()
             return _evaluacion_de_orm(row) if row else None
+
+    # --- Documentos --------------------------------------------------------
+    def crear_documento(self, doc: Documento) -> Documento:
+        with self._session() as s:
+            row = DocumentoORM(
+                id=doc.id,
+                organizacion_id=doc.organizacion_id,
+                nombre_original=doc.nombre_original,
+                nombre_archivo=doc.nombre_archivo,
+                tipo_mime=doc.tipo_mime,
+                tamano_bytes=doc.tamano_bytes,
+                creado_por=doc.creado_por,
+                creado_en=doc.creado_en,
+            )
+            s.add(row)
+            s.commit()
+            s.refresh(row)
+            return _documento_de_orm(row)
+
+    def listar_documentos(self, organizacion_id: str) -> list[Documento]:
+        with self._session() as s:
+            stmt = select(DocumentoORM).where(DocumentoORM.organizacion_id == organizacion_id).order_by(DocumentoORM.creado_en)
+            filas = s.execute(stmt).scalars().all()
+            return [_documento_de_orm(r) for r in filas]
+
+    def obtener_documento(self, organizacion_id: str, documento_id: str) -> Documento | None:
+        with self._session() as s:
+            row = s.get(DocumentoORM, documento_id)
+            if row is None or row.organizacion_id != organizacion_id:
+                return None
+            return _documento_de_orm(row)
+
+    def eliminar_documento(self, organizacion_id: str, documento_id: str) -> bool:
+        with self._session() as s:
+            row = s.get(DocumentoORM, documento_id)
+            if row is None or row.organizacion_id != organizacion_id:
+                return False
+            s.delete(row)
+            s.commit()
+            return True
 
     # --- Auditoría -----------------------------------------------------------
     def registrar_auditoria(self, evento: AuditEvent) -> None:

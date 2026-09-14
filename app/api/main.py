@@ -24,15 +24,16 @@ from pathlib import Path
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from app.api.serializers import evaluacion_a_dict, organizacion_a_dict, usuario_a_dict
+from app.api.serializers import documento_a_dict, evaluacion_a_dict, organizacion_a_dict, usuario_a_dict
 from app.core.auth import crear_token, hash_password, verificar_password, verificar_token
 from app.core.llm import build_llm_client
 from app.core.models import (
     ESTADOS_EVALUACION_ACTIVOS,
+    Documento,
     EstadoEvaluacion,
     Evaluacion,
     ObjetivoMejora,
@@ -50,8 +51,10 @@ from app.data.capacidades import CAPACIDADES
 from app.data.frameworks import MARCOS
 from app.db.repository import normalizar_texto, store
 from app.db.seed import seed_usuario_demo
+from app.db.storage import eliminar_archivo, guardar_archivo, ruta_de
 
 _llm_client = build_llm_client()
+MAX_DOCUMENTO_BYTES = 20 * 1024 * 1024  # 20 MB
 
 TOTAL_CAPACIDADES = len(CAPACIDADES)
 
@@ -404,6 +407,82 @@ async def listar_evaluaciones_de_organizacion(request: Request):
 
 
 # ---------------------------------------------------------------------------
+# Documentos de respaldo de una organización
+# ---------------------------------------------------------------------------
+
+async def subir_documento(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    org_id = request.path_params["org_id"]
+    if not store.obtener_organizacion(org_id):
+        return JSONResponse({"error": "organización no encontrada"}, status_code=404)
+
+    form = await request.form()
+    archivo = form.get("archivo")
+    if archivo is None or not hasattr(archivo, "filename") or not archivo.filename:
+        return JSONResponse({"error": "Se requiere un archivo en el campo 'archivo'."}, status_code=422)
+
+    contenido = await archivo.read()
+    if len(contenido) > MAX_DOCUMENTO_BYTES:
+        return JSONResponse({"error": "El archivo supera el tamaño máximo permitido (20 MB)."}, status_code=413)
+
+    nombre_archivo = guardar_archivo(org_id, archivo.filename, contenido)
+    doc = Documento(
+        organizacion_id=org_id,
+        nombre_original=archivo.filename,
+        nombre_archivo=nombre_archivo,
+        tipo_mime=archivo.content_type,
+        tamano_bytes=len(contenido),
+        creado_por=usuario.id,
+    )
+    doc = store.crear_documento(doc)
+    store.registrar_auditoria(AuditEvent(entidad="documento", entidad_id=doc.id, accion="crear", usuario_id=usuario.id))
+    return JSONResponse(documento_a_dict(doc), status_code=201)
+
+
+async def listar_documentos_endpoint(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    org_id = request.path_params["org_id"]
+    if not store.obtener_organizacion(org_id):
+        return JSONResponse({"error": "organización no encontrada"}, status_code=404)
+    docs = store.listar_documentos(org_id)
+    return JSONResponse([documento_a_dict(d) for d in docs])
+
+
+async def descargar_documento(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    org_id = request.path_params["org_id"]
+    doc_id = request.path_params["doc_id"]
+    doc = store.obtener_documento(org_id, doc_id)
+    if not doc:
+        return JSONResponse({"error": "documento no encontrado"}, status_code=404)
+    ruta = ruta_de(org_id, doc.nombre_archivo)
+    if not ruta.exists():
+        return JSONResponse({"error": "el archivo ya no está disponible en el servidor"}, status_code=410)
+    return FileResponse(ruta, filename=doc.nombre_original, media_type=doc.tipo_mime or "application/octet-stream")
+
+
+async def eliminar_documento_endpoint(request: Request):
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    org_id = request.path_params["org_id"]
+    doc_id = request.path_params["doc_id"]
+    doc = store.obtener_documento(org_id, doc_id)
+    if not doc:
+        return JSONResponse({"error": "documento no encontrado"}, status_code=404)
+    eliminar_archivo(org_id, doc.nombre_archivo)
+    store.eliminar_documento(org_id, doc_id)
+    store.registrar_auditoria(AuditEvent(entidad="documento", entidad_id=doc_id, accion="eliminar", usuario_id=usuario.id))
+    return JSONResponse({"status": "ok"})
+
+
+# ---------------------------------------------------------------------------
 # Evaluaciones: crear (borrador) -> guardar parcial -> finalizar (motor)
 # ---------------------------------------------------------------------------
 
@@ -630,6 +709,10 @@ routes = [
     Route("/organizaciones/{org_id}", obtener_organizacion, methods=["GET"]),
     Route("/organizaciones/{org_id}", editar_organizacion, methods=["PUT"]),
     Route("/organizaciones/{org_id}/evaluaciones", listar_evaluaciones_de_organizacion, methods=["GET"]),
+    Route("/organizaciones/{org_id}/documentos", subir_documento, methods=["POST"]),
+    Route("/organizaciones/{org_id}/documentos", listar_documentos_endpoint, methods=["GET"]),
+    Route("/organizaciones/{org_id}/documentos/{doc_id}", descargar_documento, methods=["GET"]),
+    Route("/organizaciones/{org_id}/documentos/{doc_id}", eliminar_documento_endpoint, methods=["DELETE"]),
     Route("/evaluaciones", crear_evaluacion, methods=["POST"]),
     Route("/evaluaciones", listar_evaluaciones, methods=["GET"]),
     Route("/evaluaciones/{ev_id}", obtener_evaluacion, methods=["GET"]),

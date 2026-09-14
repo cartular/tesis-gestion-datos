@@ -64,6 +64,9 @@ class OrganizacionORM(Base):
         back_populates="organizacion", cascade="all, delete-orphan", order_by="PrioridadORM.orden"
     )
     evaluaciones: Mapped[list["EvaluacionORM"]] = relationship(back_populates="organizacion")
+    documentos: Mapped[list["DocumentoORM"]] = relationship(
+        back_populates="organizacion", cascade="all, delete-orphan", order_by="DocumentoORM.creado_en"
+    )
 
 
 class PrioridadORM(Base):
@@ -134,6 +137,26 @@ class ObjetivoORM(Base):
     justificacion: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     evaluacion: Mapped[EvaluacionORM] = relationship(back_populates="objetivos")
+
+
+class DocumentoORM(Base):
+    """
+    Documentos de respaldo adjuntados al registrar/consultar una
+    organización. El archivo en sí se guarda en disco (ver
+    app/db/storage.py); esta tabla solo indexa sus metadatos.
+    """
+    __tablename__ = "documentos"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    organizacion_id: Mapped[str] = mapped_column(ForeignKey("organizaciones.id"), index=True)
+    nombre_original: Mapped[str] = mapped_column(String(255))
+    nombre_archivo: Mapped[str] = mapped_column(String(64))  # nombre en disco (único, sin depender del original)
+    tipo_mime: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    tamano_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    creado_en: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    creado_por: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    organizacion: Mapped[OrganizacionORM] = relationship(back_populates="documentos")
 
 
 class AuditEventORM(Base):

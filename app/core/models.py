@@ -246,6 +246,20 @@ class Organizacion:
     actualizado_por: Optional[str] = None
 
 
+@dataclass
+class Documento:
+    """Documento de respaldo adjuntado a una organización (relevamientos,
+    organigramas, políticas u otra documentación de referencia)."""
+    organizacion_id: str
+    nombre_original: str
+    nombre_archivo: str  # nombre único en disco, ver app/db/storage.py
+    tipo_mime: Optional[str] = None
+    tamano_bytes: int = 0
+    creado_por: Optional[str] = None
+    id: str = field(default_factory=_new_id)
+    creado_en: datetime = field(default_factory=datetime.utcnow)
+
+
 def derivar_tamano_legacy(categoria_tamano: str) -> str:
     """Ver docstring de Organizacion: calcula el `tamano` (3 niveles) que consume el motor."""
     return _categoria_tamano_legacy(categoria_tamano)
