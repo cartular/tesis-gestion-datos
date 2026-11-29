@@ -21,10 +21,18 @@ from app.core.models import (
     Recomendacion,
     ResultadoAdecuacion,
 )
-from app.core.weighting import contexto_ponderacion
+from app.core.weighting import calcular_pesos
 from app.data.frameworks import MARCOS, MATRIZ_COBERTURA
 
 UMBRAL_PROXIMIDAD = 0.15  # ε, configurable (4.8.3)
+
+FACTOR_LABELS = {
+    "funcional": "Funcional",
+    "organizacional": "Organizacional",
+    "tecnica": "Técnica",
+    "normativa": "Normativa",
+    "viabilidad": "Viabilidad",
+}
 
 
 def calcular_nivel_adecuacion(valoraciones, pesos: dict[str, float]) -> float:
@@ -39,12 +47,15 @@ def evaluar_marcos(
     brechas: list[Brecha],
     organizacion: Organizacion,
     llm_client: LLMClient,
+    pesos: dict[str, float],
     marcos: list[Marco] | None = None,
 ) -> list[ResultadoAdecuacion]:
+    """
+    `pesos` ya viene determinado por app.core.weighting.calcular_pesos (4.8.1 /
+    Anexo B.9): este motor no decide la ponderación, solo la aplica.
+    """
     marcos = marcos if marcos is not None else MARCOS
     brechas_prioritarias = capacidades_requeridas(brechas)
-
-    pesos, _justificacion_pesos = llm_client.determinar_pesos(contexto_ponderacion(organizacion))
 
     resultados = []
     for marco in marcos:
@@ -116,7 +127,7 @@ def construir_recomendacion(
             "contexto de la organización."
         )
 
-    justificacion = llm_client.generar_texto(prompt, contexto_ponderacion(organizacion))
+    justificacion = llm_client.generar_texto(prompt, {"organizacion": organizacion.nombre})
 
     return Recomendacion(
         tipo="combinada" if proximidad else "individual",

@@ -55,6 +55,19 @@ class OrganizacionORM(Base):
     cantidad_personas: Mapped[int | None] = mapped_column(Integer, nullable=True)
     categoria_tamano: Mapped[str] = mapped_column(String(16), default="mediana")
     activa: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    # Datos del relevamiento usados para la ponderación de factores de
+    # adecuación (Anexo B.9, Tabla B.29). Ver docstring en app/core/models.py.
+    cantidad_sedes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    opera_en_mas_de_un_pais: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    cantidad_sistemas_criticos: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    intercambios_automatizados: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    conviven_sistemas_heredados_y_nube: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    organismo_control_audita: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    certificacion_exigida: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    trata_datos_sensibles: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    personal_gestion_datos: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    presupuesto_asignado: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     creado_en: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     creado_por: Mapped[str | None] = mapped_column(String(32), nullable=True)
     actualizado_en: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -94,6 +107,10 @@ class EvaluacionORM(Base):
     # SQL en este incremento.
     resultado_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     contexto_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Ajustes del consultor al nivel de los factores de adecuación (Anexo B.9):
+    # {factor: {"nivel": int, "justificacion": str, "ajustado_por": str|None,
+    # "ajustado_en": str}}. Ver docstring de Evaluacion.ajustes_pesos.
+    ajustes_pesos_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     observaciones_validacion: Mapped[str | None] = mapped_column(Text, nullable=True)
     creado_en: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     creado_por: Mapped[str | None] = mapped_column(String(32), nullable=True)

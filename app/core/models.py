@@ -245,6 +245,22 @@ class Organizacion:
     actualizado_en: Optional[datetime] = None
     actualizado_por: Optional[str] = None
 
+    # --- Datos del relevamiento usados para la ponderación de factores de
+    # adecuación (Anexo B.9, Tabla B.29). Quedan en None cuando el dato no
+    # pudo relevarse: en ese caso el factor correspondiente conserva el
+    # nivel 2 y la herramienta señala que su ponderación tiene sustento
+    # parcial (ver app/core/weighting.py). --------------------------------
+    cantidad_sedes: Optional[int] = None
+    opera_en_mas_de_un_pais: Optional[bool] = None
+    cantidad_sistemas_criticos: Optional[int] = None
+    intercambios_automatizados: Optional[bool] = None
+    conviven_sistemas_heredados_y_nube: Optional[bool] = None
+    organismo_control_audita: Optional[bool] = None
+    certificacion_exigida: Optional[bool] = None
+    trata_datos_sensibles: Optional[bool] = None
+    personal_gestion_datos: Optional[int] = None
+    presupuesto_asignado: Optional[bool] = None
+
 
 @dataclass
 class Documento:
@@ -433,6 +449,14 @@ class ResultadoConsolidado:
     recomendacion: Recomendacion
     roadmap: Roadmap
     explicacion_general: str
+    # Detalle de la ponderación (apartado 4.8.1 / Anexo B.9): por cada factor,
+    # nivel_regla, nivel_final, dato, regla, parcial, ajustado,
+    # justificacion_consultor y peso (ver app/core/weighting.DetalleFactor).
+    detalle_pesos: dict = field(default_factory=dict)
+    # Explicación general de la ponderación, redactada por el componente de
+    # IA a partir de los valores ya calculados (5.9.1): la IA no interviene
+    # en la determinación de los pesos, solo en su redacción.
+    explicacion_pesos: str = ""
 
 
 @dataclass
@@ -444,6 +468,11 @@ class Evaluacion:
     objetivos: list[ObjetivoMejora] = field(default_factory=list)
     resultado: Optional[ResultadoConsolidado] = None
     observaciones_validacion: Optional[str] = None
+    # Ajustes del consultor al nivel de un factor de adecuación (Anexo B.9):
+    # {factor: {"nivel": int, "justificacion": str, "ajustado_por": str|None,
+    # "ajustado_en": str}}. Se conservan entre reprocesamientos y conviven
+    # junto al nivel de regla original (ver resultado.detalle_pesos).
+    ajustes_pesos: dict = field(default_factory=dict)
     # Copia del contexto organizacional al momento de iniciar la evaluación
     # (5.7.4 / punto 4 del incremento): una edición posterior de la
     # organización no altera evaluaciones ya iniciadas o finalizadas.

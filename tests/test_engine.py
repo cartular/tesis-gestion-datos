@@ -1,6 +1,7 @@
 from app.core.engine import calcular_nivel_adecuacion, detectar_proximidad, evaluar_marcos
 from app.core.llm import MockLLMClient
 from app.core.models import Brecha, NivelValoracion, Organizacion, ResultadoAdecuacion, ValoracionFactor
+from app.core.weighting import calcular_pesos
 
 
 def test_nam_es_suma_ponderada():
@@ -26,7 +27,8 @@ def test_nam_dentro_de_rango_1_3():
         entorno_tecnologico="avanzado",
     )
     brechas = [Brecha("gobierno_datos", 1, 5), Brecha("calidad_datos", 2, 4)]
-    ranking = evaluar_marcos(brechas, org, MockLLMClient())
+    pesos, _ = calcular_pesos(brechas, org)
+    ranking = evaluar_marcos(brechas, org, MockLLMClient(), pesos)
     for r in ranking:
         assert 1.0 <= r.nivel_adecuacion <= 3.0
 
@@ -37,7 +39,8 @@ def test_ranking_ordenado_descendente():
         nivel_regulacion="medio", entorno_tecnologico="intermedio",
     )
     brechas = [Brecha("calidad_datos", 1, 5), Brecha("seguridad_informacion", 2, 5)]
-    ranking = evaluar_marcos(brechas, org, MockLLMClient())
+    pesos, _ = calcular_pesos(brechas, org)
+    ranking = evaluar_marcos(brechas, org, MockLLMClient(), pesos)
     valores = [r.nivel_adecuacion for r in ranking]
     assert valores == sorted(valores, reverse=True)
 
@@ -56,6 +59,7 @@ def test_evaluacion_es_reproducible_con_mock_llm():
         nivel_regulacion="alto", entorno_tecnologico="basico",
     )
     brechas = [Brecha("gobierno_datos", 1, 4), Brecha("riesgo_cumplimiento", 2, 5)]
-    ranking1 = evaluar_marcos(brechas, org, MockLLMClient())
-    ranking2 = evaluar_marcos(brechas, org, MockLLMClient())
+    pesos, _ = calcular_pesos(brechas, org)
+    ranking1 = evaluar_marcos(brechas, org, MockLLMClient(), pesos)
+    ranking2 = evaluar_marcos(brechas, org, MockLLMClient(), pesos)
     assert [r.nivel_adecuacion for r in ranking1] == [r.nivel_adecuacion for r in ranking2]

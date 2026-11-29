@@ -12,16 +12,20 @@ contiene lógica de negocio propia más allá del orden de ejecución.
 """
 from __future__ import annotations
 
-from app.core.engine import construir_recomendacion, evaluar_marcos
+from dataclasses import asdict
+
+from app.core.engine import FACTOR_LABELS, construir_recomendacion, evaluar_marcos
 from app.core.gaps import calcular_brechas, capacidades_requeridas
 from app.core.llm import LLMClient, build_llm_client
 from app.core.models import (
     Evaluacion,
     EstadoEvaluacion,
+    FACTORES_ADECUACION,
     Organizacion,
     ResultadoConsolidado,
 )
 from app.core.roadmap import generar_roadmap
+from app.core.weighting import calcular_pesos
 from datetime import datetime
 
 
@@ -39,9 +43,28 @@ def procesar_evaluacion(
     brechas = calcular_brechas(evaluacion.respuestas, evaluacion.objetivos)
     brechas_prioritarias = capacidades_requeridas(brechas)
 
-    ranking = evaluar_marcos(brechas, organizacion, llm_client)
+    # Ponderación de los factores de adecuación (4.8.1 / Anexo B.9): la regla
+    # determina el nivel de cada factor y el consultor puede haberlo ajustado
+    # (evaluacion.ajustes_pesos, con justificación obligatoria). El componente
+    # de IA no interviene en este cálculo.
+    pesos, detalle = calcular_pesos(brechas, organizacion, evaluacion.ajustes_pesos or None)
+
+    ranking = evaluar_marcos(brechas, organizacion, llm_client, pesos)
     recomendacion = construir_recomendacion(ranking, llm_client, organizacion)
     roadmap = generar_roadmap(brechas_prioritarias, recomendacion, llm_client)
+
+    resumen_pesos = ", ".join(
+        f"{FACTOR_LABELS[f]} {round(pesos[f] * 100)} %" for f in FACTORES_ADECUACION
+    )
+    factores_ajustados = [FACTOR_LABELS[f] for f in FACTORES_ADECUACION if detalle[f].ajustado]
+    resumen_ajustados = ", ".join(factores_ajustados) if factores_ajustados else "ninguno"
+    prompt_pesos = (
+        f"La ponderación de los factores de adecuación para {organizacion.nombre} se determinó "
+        "aplicando siempre el mismo procedimiento de tres pasos (nivel neutro, ajuste por regla "
+        f"documentada, normalización). Los pesos finales son: {resumen_pesos}. Los factores "
+        f"ajustados por el consultor respecto del nivel de regla son: {resumen_ajustados}."
+    )
+    explicacion_pesos = llm_client.generar_texto(prompt_pesos, {"organizacion": organizacion.nombre})
 
     prompt_resumen = (
         "Redactá en español, en un párrafo breve, un resumen ejecutivo del "
@@ -58,6 +81,8 @@ def procesar_evaluacion(
         recomendacion=recomendacion,
         roadmap=roadmap,
         explicacion_general=explicacion_general,
+        detalle_pesos={f: asdict(d) for f, d in detalle.items()},
+        explicacion_pesos=explicacion_pesos,
     )
     evaluacion.estado = EstadoEvaluacion.PENDIENTE_VALIDACION
     evaluacion.procesado_en = datetime.utcnow()

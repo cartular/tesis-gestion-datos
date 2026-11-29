@@ -278,12 +278,14 @@ def test_preserva_logica_existente_de_calculo(client, auth_headers):
     from app.core.engine import evaluar_marcos
     from app.core.llm import MockLLMClient
     from app.core.models import Brecha, Organizacion
+    from app.core.weighting import calcular_pesos
 
     org = Organizacion(
         nombre="Test", sector="salud", tamano="grande", nivel_regulacion="alto", entorno_tecnologico="avanzado"
     )
     brechas = [Brecha("gobierno_datos", 1, 5), Brecha("calidad_datos", 2, 4)]
-    ranking = evaluar_marcos(brechas, org, MockLLMClient())
+    pesos, _ = calcular_pesos(brechas, org)
+    ranking = evaluar_marcos(brechas, org, MockLLMClient(), pesos)
     for r in ranking:
         assert 1.0 <= r.nivel_adecuacion <= 3.0
 
@@ -434,6 +436,125 @@ def test_email_duplicado_al_crear_usuario(client, auth_headers):
     r = client.post(
         "/usuarios",
         json={"email": "duplicado@tesis.local", "nombre": "Dos", "password": "Clave1234!"},
+        headers=auth_headers,
+    )
+    assert r.status_code == 409
+
+
+# --- Ponderación de factores de adecuación (Anexo B.9) -----------------------
+
+def _completar_y_finalizar(client, auth_headers, org_id):
+    ev = client.post("/evaluaciones", json={"organizacion_id": org_id}, headers=auth_headers).json()
+    capacidades = client.get("/capacidades", headers=auth_headers).json()
+    respuestas = [{"capacidad_id": c["id"], "nivel_actual": 1} for c in capacidades]
+    objetivos = [{"capacidad_id": c["id"], "nivel_objetivo": 4} for c in capacidades]
+    client.patch(
+        f"/evaluaciones/{ev['id']}/respuestas", json={"respuestas": respuestas, "objetivos": objetivos}, headers=auth_headers
+    )
+    r = client.post(f"/evaluaciones/{ev['id']}/finalizar", headers=auth_headers)
+    assert r.status_code == 200
+    return r.json()
+
+
+def test_organizacion_guarda_datos_de_relevamiento_para_ponderacion(client, auth_headers):
+    payload = _payload_organizacion(
+        nombre="Org Relevamiento Pesos",
+        cantidad_sedes=1,
+        opera_en_mas_de_un_pais=False,
+        cantidad_sistemas_criticos=2,
+        intercambios_automatizados=True,
+        organismo_control_audita=True,
+        certificacion_exigida=False,
+        trata_datos_sensibles=True,
+        personal_gestion_datos=0,
+        presupuesto_asignado=False,
+    )
+    org = client.post("/organizaciones", json=payload, headers=auth_headers).json()
+    assert org["organismo_control_audita"] is True
+    assert org["personal_gestion_datos"] == 0
+
+    resultado = _completar_y_finalizar(client, auth_headers, org["id"])
+    detalle = resultado["resultado"]["detalle_pesos"]
+    assert detalle["normativa"]["nivel_final"] == 3  # organismo de control audita
+    assert detalle["viabilidad"]["nivel_final"] == 3  # sin personal ni presupuesto
+    assert abs(sum(resultado["resultado"]["ranking"][0]["pesos"].values()) - 1.0) < 1e-9
+
+
+def test_ajustar_pesos_requiere_justificacion(client, auth_headers):
+    org = client.post("/organizaciones", json=_payload_organizacion(nombre="Org Ajuste Sin Justificacion"), headers=auth_headers).json()
+    resultado = _completar_y_finalizar(client, auth_headers, org["id"])
+    ev_id = resultado["id"]
+    r = client.post(
+        f"/evaluaciones/{ev_id}/ajustar-pesos",
+        json={"ajustes": {"normativa": {"nivel": 3, "justificacion": "   "}}},
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+
+
+def test_ajustar_pesos_funcional_no_puede_bajar_de_2(client, auth_headers):
+    org = client.post("/organizaciones", json=_payload_organizacion(nombre="Org Ajuste Funcional Invalido"), headers=auth_headers).json()
+    resultado = _completar_y_finalizar(client, auth_headers, org["id"])
+    ev_id = resultado["id"]
+    r = client.post(
+        f"/evaluaciones/{ev_id}/ajustar-pesos",
+        json={"ajustes": {"funcional": {"nivel": 1, "justificacion": "no debería permitirse"}}},
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+
+
+def test_ajustar_pesos_cambia_nivel_y_conserva_trazabilidad(client, auth_headers):
+    payload = _payload_organizacion(
+        nombre="Org Ajuste Trazable",
+        organismo_control_audita=False,
+        certificacion_exigida=False,
+        trata_datos_sensibles=False,
+    )
+    org = client.post("/organizaciones", json=payload, headers=auth_headers).json()
+    resultado = _completar_y_finalizar(client, auth_headers, org["id"])
+    ev_id = resultado["id"]
+    detalle_antes = resultado["resultado"]["detalle_pesos"]["normativa"]
+    assert detalle_antes["nivel_final"] == 1  # regulación baja por regla
+
+    justificacion = "El organismo sectorial anunció una auditoría no capturada por las reglas estándar."
+    r = client.post(
+        f"/evaluaciones/{ev_id}/ajustar-pesos",
+        json={"ajustes": {"normativa": {"nivel": 3, "justificacion": justificacion}}},
+        headers=auth_headers,
+    )
+    assert r.status_code == 200
+    ev = r.json()
+    detalle_despues = ev["resultado"]["detalle_pesos"]["normativa"]
+    assert detalle_despues["nivel_regla"] == 1  # se conserva el valor original
+    assert detalle_despues["nivel_final"] == 3  # se aplica el ajuste
+    assert detalle_despues["ajustado"] is True
+    assert detalle_despues["justificacion_consultor"] == justificacion
+    assert ev["ajustes_pesos"]["normativa"]["justificacion"] == justificacion
+
+    # El peso de 'normativa' ahora pesa más que antes del ajuste.
+    pesos_despues = ev["resultado"]["ranking"][0]["pesos"]
+    pesos_antes = resultado["resultado"]["ranking"][0]["pesos"]
+    assert pesos_despues["normativa"] > pesos_antes["normativa"]
+
+
+def test_ajustar_pesos_factor_inexistente(client, auth_headers):
+    org = client.post("/organizaciones", json=_payload_organizacion(nombre="Org Factor Invalido"), headers=auth_headers).json()
+    resultado = _completar_y_finalizar(client, auth_headers, org["id"])
+    ev_id = resultado["id"]
+    r = client.post(
+        f"/evaluaciones/{ev_id}/ajustar-pesos",
+        json={"ajustes": {"inexistente": {"nivel": 2, "justificacion": "x"}}},
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+
+
+def test_no_se_puede_ajustar_pesos_de_evaluacion_sin_procesar(client, auth_headers):
+    _, ev = _crear_org_y_evaluacion(client, auth_headers, "Org Sin Procesar")
+    r = client.post(
+        f"/evaluaciones/{ev['id']}/ajustar-pesos",
+        json={"ajustes": {"normativa": {"nivel": 3, "justificacion": "x"}}},
         headers=auth_headers,
     )
     assert r.status_code == 409

@@ -644,6 +644,17 @@ const registrarState = {
   entorno_tecnologico_descripcion: "",
   prioridades: [], // [{texto, orden, descripcion, horizonte}]
   documentos: [], // nombres de archivo adjuntados (solo visual, no se suben al servidor todavía)
+  // Relevamiento para la ponderación de factores de adecuación (Anexo B.9, Tabla B.29).
+  cantidad_sedes: "1",
+  opera_en_mas_de_un_pais: false,
+  cantidad_sistemas_criticos: "",
+  intercambios_automatizados: true,
+  conviven_sistemas_heredados_y_nube: false,
+  organismo_control_audita: false,
+  certificacion_exigida: false,
+  trata_datos_sensibles: false,
+  personal_gestion_datos: "",
+  presupuesto_asignado: false,
   error: null,
   duplicados: null,
   guardando: false,
@@ -665,10 +676,36 @@ function resetRegistrarState() {
     entorno_tecnologico_descripcion: "",
     prioridades: [],
     documentos: [],
+    cantidad_sedes: "1",
+    opera_en_mas_de_un_pais: false,
+    cantidad_sistemas_criticos: "",
+    intercambios_automatizados: true,
+    conviven_sistemas_heredados_y_nube: false,
+    organismo_control_audita: false,
+    certificacion_exigida: false,
+    trata_datos_sensibles: false,
+    personal_gestion_datos: "",
+    presupuesto_asignado: false,
     error: null,
     duplicados: null,
     guardando: false,
   });
+}
+
+// Campos booleanos del relevamiento (Anexo B.9) que se editan con un <select>
+// Sí/No (segControl de dos opciones, valor "si"/"no" convertido a boolean).
+const CAMPOS_BOOLEANOS_PONDERACION = [
+  "opera_en_mas_de_un_pais",
+  "intercambios_automatizados",
+  "conviven_sistemas_heredados_y_nube",
+  "organismo_control_audita",
+  "certificacion_exigida",
+  "trata_datos_sensibles",
+  "presupuesto_asignado",
+];
+
+function segSiNo(name, current) {
+  return segControl(name, [{ value: "si", label: "Sí" }, { value: "no", label: "No" }], current ? "si" : "no");
 }
 
 function segControl(name, options, current) {
@@ -739,6 +776,29 @@ function renderRegistrarPaso1() {
       <div class="field">
         <label>Descripción del entorno tecnológico (opcional)</label>
         <textarea class="input" name="entorno_tecnologico_descripcion" placeholder="Sistemas principales, infraestructura, integraciones u otras observaciones.">${esc(s.entorno_tecnologico_descripcion)}</textarea>
+      </div>
+      <hr class="hr" style="margin:0;">
+      <div>
+        <h4 style="margin-bottom:4px;">Datos para el cálculo de pesos (Anexo B.9)</h4>
+        <p class="text-muted" style="font-size:13px; margin:0;">Con estos datos del relevamiento el sistema determina el nivel de importancia (1 a 3) de cada factor de adecuación y, a partir de él, su peso. El consultor podrá ajustar el nivel más adelante, con justificación.</p>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:22px;">
+        <div class="field"><label>Cantidad de sedes</label><input class="input" type="number" min="1" name="cantidad_sedes" value="${esc(s.cantidad_sedes)}"></div>
+        <div class="field"><label>¿Opera en más de un país?</label>${segSiNo("opera_en_mas_de_un_pais", s.opera_en_mas_de_un_pais)}</div>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:22px;">
+        <div class="field"><label>Sistemas que almacenan datos críticos</label><input class="input" type="number" min="0" name="cantidad_sistemas_criticos" value="${esc(s.cantidad_sistemas_criticos)}"></div>
+        <div class="field"><label>¿Intercambios entre sistemas automatizados?</label>${segSiNo("intercambios_automatizados", s.intercambios_automatizados)}</div>
+        <div class="field"><label>¿Conviven sistemas heredados con la nube?</label>${segSiNo("conviven_sistemas_heredados_y_nube", s.conviven_sistemas_heredados_y_nube)}</div>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:22px;">
+        <div class="field"><label>¿Un organismo de control puede auditar o sancionar la gestión de la información? (p. ej. BCRA)</label>${segSiNo("organismo_control_audita", s.organismo_control_audita)}</div>
+        <div class="field"><label>¿Se exige una certificación por ley, regulador o contrato?</label>${segSiNo("certificacion_exigida", s.certificacion_exigida)}</div>
+      </div>
+      <div class="field" style="max-width:320px;"><label>¿Se tratan datos sensibles?</label>${segSiNo("trata_datos_sensibles", s.trata_datos_sensibles)}</div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:22px;">
+        <div class="field"><label>Personas dedicadas a la gestión de datos</label><input class="input" type="number" min="0" name="personal_gestion_datos" value="${esc(s.personal_gestion_datos)}"></div>
+        <div class="field"><label>¿Hay presupuesto específico asignado?</label>${segSiNo("presupuesto_asignado", s.presupuesto_asignado)}</div>
       </div>
       ${s.error ? `<div class="banner banner-error">${esc(s.error)}</div>` : ""}
       <div style="display:flex; justify-content:space-between; align-items:center; padding-top:8px;">
@@ -847,6 +907,11 @@ function renderRegistrarPaso4() {
           ${filaResumen("Regulación", esc(s.nivel_regulacion))}
           ${filaResumen("Cantidad de personas", esc(s.cantidad_personas))}
           ${filaResumen("Entorno tecnológico", `${s.entorno_tecnologico_nivel} · ${esc(ENTORNO_LABELS[s.entorno_tecnologico_nivel])}`)}
+          <h5 style="margin:18px 0 8px;">Datos para el cálculo de pesos</h5>
+          ${filaResumen("Sedes / ¿Multipaís?", `${esc(s.cantidad_sedes || "—")} / ${s.opera_en_mas_de_un_pais ? "Sí" : "No"}`)}
+          ${filaResumen("Sistemas críticos / automatizados", `${esc(s.cantidad_sistemas_criticos || "—")} / ${s.intercambios_automatizados ? "Sí" : "No"}`)}
+          ${filaResumen("Organismo de control / certificación", `${s.organismo_control_audita ? "Sí" : "No"} / ${s.certificacion_exigida ? "Sí" : "No"}`)}
+          ${filaResumen("Personal / presupuesto", `${esc(s.personal_gestion_datos || "0")} / ${s.presupuesto_asignado ? "Sí" : "No"}`)}
           <h5 style="margin:18px 0 8px;">Prioridades estratégicas</h5>
           ${
             s.prioridades.length
@@ -928,6 +993,9 @@ function readPaso1Form() {
   s.codigo_postal = fd.get("codigo_postal") || "";
   s.cantidad_personas = fd.get("cantidad_personas") || "";
   s.entorno_tecnologico_descripcion = fd.get("entorno_tecnologico_descripcion") || "";
+  s.cantidad_sedes = fd.get("cantidad_sedes") || "";
+  s.cantidad_sistemas_criticos = fd.get("cantidad_sistemas_criticos") || "";
+  s.personal_gestion_datos = fd.get("personal_gestion_datos") || "";
 }
 
 async function submitRegistrar() {
@@ -950,6 +1018,16 @@ async function submitRegistrar() {
       cantidad_personas: parseInt(s.cantidad_personas, 10),
       prioridades: s.prioridades,
       confirmar_duplicado: !!s._confirmarDuplicado,
+      cantidad_sedes: s.cantidad_sedes ? parseInt(s.cantidad_sedes, 10) : null,
+      opera_en_mas_de_un_pais: s.opera_en_mas_de_un_pais,
+      cantidad_sistemas_criticos: s.cantidad_sistemas_criticos ? parseInt(s.cantidad_sistemas_criticos, 10) : null,
+      intercambios_automatizados: s.intercambios_automatizados,
+      conviven_sistemas_heredados_y_nube: s.conviven_sistemas_heredados_y_nube,
+      organismo_control_audita: s.organismo_control_audita,
+      certificacion_exigida: s.certificacion_exigida,
+      trata_datos_sensibles: s.trata_datos_sensibles,
+      personal_gestion_datos: s.personal_gestion_datos ? parseInt(s.personal_gestion_datos, 10) : null,
+      presupuesto_asignado: s.presupuesto_asignado,
     };
     const org = await api("POST", "/organizaciones", payload);
     for (const file of s.documentos) {
@@ -991,7 +1069,13 @@ function bindRegistrarEvents() {
         opt.addEventListener("click", () => {
           readPaso1Form();
           const raw = opt.getAttribute("data-seg-opt");
-          s[name] = name === "entorno_tecnologico_nivel" ? parseInt(raw, 10) : raw;
+          if (name === "entorno_tecnologico_nivel") {
+            s[name] = parseInt(raw, 10);
+          } else if (CAMPOS_BOOLEANOS_PONDERACION.includes(name)) {
+            s[name] = raw === "si";
+          } else {
+            s[name] = raw;
+          }
           paintRegistrar();
         });
       });
@@ -1558,6 +1642,107 @@ function bindEvalFormEvents(capacidades) {
 // Pantalla: resultado consolidado
 // ---------------------------------------------------------------------------
 
+const FACTOR_LABELS = { funcional: "Funcional", organizacional: "Organizacional", tecnica: "Técnica", normativa: "Normativa", viabilidad: "Viabilidad" };
+
+const ajustePesoState = { factor: null, nivel: null, justificacion: "", guardando: false, error: null };
+
+function renderPonderacionPanel(ev, pesos, detalle) {
+  if (!pesos) return "";
+  const puedeAjustar = ["pendiente_validacion", "observado_reproceso"].includes(ev.estado);
+  const s = ajustePesoState;
+  return `<div style="margin-top:18px;">
+    <h5 style="margin-bottom:4px;">Ponderación de factores de adecuación</h5>
+    <p class="text-muted" style="font-size:12px; margin:0 0 14px;">Calculada con el procedimiento de tres pasos del apartado 4.8.1 (nivel neutro, ajuste por regla del Anexo B.9, normalización). El consultor puede ajustar el nivel de un factor — nunca el peso de manera directa — cuando disponga de información que las reglas no contemplan, dejando constancia de la justificación.</p>
+    ${ev.resultado && ev.resultado.explicacion_pesos ? `<p style="font-size:12.5px; background:var(--color-bg); border-radius:14px; padding:12px 16px; margin:0 0 14px;">${esc(ev.resultado.explicacion_pesos)}</p>` : ""}
+    <div style="display:flex; flex-direction:column; gap:10px;">
+      ${Object.entries(pesos)
+        .map(([factor, peso]) => {
+          const d = (detalle && detalle[factor]) || {};
+          const enEdicion = s.factor === factor;
+          return `<div style="border-radius:18px; background:var(--color-bg); padding:14px 16px;">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span style="width:110px; font-size:12px;">${esc(FACTOR_LABELS[factor] || factor)}</span>
+              <div style="flex:1; height:8px; border-radius:999px; background:var(--color-neutral-200); overflow:hidden;"><div style="height:100%; width:${peso * 100}%; background:var(--color-accent);"></div></div>
+              <span style="width:44px; text-align:right; font-size:12px; font-family:var(--font-heading);">${Math.round(peso * 100)}%</span>
+              <span class="tag ${d.ajustado ? "tag-accent-2" : "tag-neutral"}" style="min-width:58px; justify-content:center;">Nivel ${d.nivel_final != null ? d.nivel_final : "—"}</span>
+              ${puedeAjustar ? `<button class="btn btn-ghost" type="button" data-ajustar-factor="${esc(factor)}" style="font-size:12px;">${enEdicion ? "Cancelar" : "Ajustar nivel"}</button>` : ""}
+            </div>
+            <p class="text-muted" style="font-size:11.5px; margin:8px 0 0;">${esc(d.dato || "")}: ${esc(d.regla || "")}${d.parcial ? " (sustento parcial: dato no relevado)" : ""}</p>
+            ${d.ajustado ? `<p style="font-size:11.5px; margin:6px 0 0; color:var(--color-accent-700);">Ajustado por el consultor desde el nivel de regla (${d.nivel_regla}). Justificación: ${esc(d.justificacion_consultor || "")}</p>` : ""}
+            ${
+              enEdicion
+                ? `<div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--color-divider); display:flex; flex-direction:column; gap:10px;">
+                    <div class="field">
+                      <label>Nuevo nivel</label>
+                      ${segControl("ajuste-nivel", [1, 2, 3].map((n) => ({ value: n, label: `${n}` })), s.nivel != null ? s.nivel : d.nivel_final)}
+                    </div>
+                    <div class="field"><label>Justificación (obligatoria)</label><textarea class="input" id="ajuste-justificacion" placeholder="Información del relevamiento no contemplada por las reglas del Anexo B.9.">${esc(s.justificacion)}</textarea></div>
+                    ${s.error ? `<div class="banner banner-error" style="font-size:12px;">${esc(s.error)}</div>` : ""}
+                    <div><button class="btn btn-primary" type="button" id="btn-guardar-ajuste" ${s.guardando ? "disabled" : ""}>${s.guardando ? '<span class="spinner"></span>' : "Guardar ajuste y reprocesar"}</button></div>
+                  </div>`
+                : ""
+            }
+          </div>`;
+        })
+        .join("")}
+    </div>
+  </div>`;
+}
+
+function bindPonderacionPanelEvents(evId, detalle) {
+  const s = ajustePesoState;
+  document.querySelectorAll("[data-ajustar-factor]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const factor = btn.getAttribute("data-ajustar-factor");
+      if (s.factor === factor) {
+        s.factor = null;
+      } else {
+        s.factor = factor;
+        s.nivel = detalle[factor] ? detalle[factor].nivel_final : 2;
+        s.justificacion = "";
+        s.error = null;
+      }
+      renderResultado(evId);
+    });
+  });
+  const segNivel = document.querySelector('[data-seg="ajuste-nivel"]');
+  if (segNivel) {
+    segNivel.querySelectorAll("[data-seg-opt]").forEach((opt) => {
+      opt.addEventListener("click", () => {
+        s.nivel = parseInt(opt.getAttribute("data-seg-opt"), 10);
+        const ta = document.getElementById("ajuste-justificacion");
+        if (ta) s.justificacion = ta.value;
+        renderResultado(evId);
+      });
+    });
+  }
+  const btnGuardar = document.getElementById("btn-guardar-ajuste");
+  if (btnGuardar) {
+    btnGuardar.addEventListener("click", async () => {
+      const ta = document.getElementById("ajuste-justificacion");
+      s.justificacion = ta ? ta.value : s.justificacion;
+      s.guardando = true;
+      s.error = null;
+      renderResultado(evId);
+      try {
+        await api("POST", `/evaluaciones/${evId}/ajustar-pesos`, {
+          ajustes: { [s.factor]: { nivel: s.nivel, justificacion: s.justificacion } },
+        });
+        ajustePesoState.factor = null;
+        ajustePesoState.nivel = null;
+        ajustePesoState.justificacion = "";
+        ajustePesoState.guardando = false;
+        toast("Ajuste registrado: se recalcularon los pesos y el resultado.");
+        renderResultado(evId);
+      } catch (err) {
+        s.guardando = false;
+        s.error = err.message;
+        renderResultado(evId);
+      }
+    });
+  }
+}
+
 async function renderResultado(evId) {
   await mountScreen("evaluaciones", `<div style="max-width:1120px;"><div class="skeleton-row"></div></div>`);
   const ev = await api("GET", `/evaluaciones/${evId}`);
@@ -1648,26 +1833,7 @@ async function renderResultado(evId) {
                 .join("")}
             </tbody>
           </table>
-          ${(() => {
-            const FACTOR_LABELS = { funcional: "Funcional", organizacional: "Organizacional", tecnica: "Técnica", normativa: "Normativa", viabilidad: "Viabilidad" };
-            const pesos = r.ranking[0] && r.ranking[0].pesos;
-            if (!pesos) return "";
-            return `<details style="margin-top:18px;">
-              <summary style="font-size:13px; color:var(--color-accent-700); cursor:pointer;">Ver ponderación de factores de adecuación</summary>
-              <p class="text-muted" style="font-size:12px; margin:12px 0;">Determinada automáticamente por el sistema a partir del contexto organizacional (sector, tamaño, regulación y entorno tecnológico), no por elección manual del consultor en este incremento.</p>
-              <div style="display:flex; flex-direction:column; gap:8px;">
-                ${Object.entries(pesos)
-                  .map(
-                    ([factor, peso]) => `<div style="display:flex; align-items:center; gap:10px;">
-                    <span style="width:110px; font-size:12px;">${esc(FACTOR_LABELS[factor] || factor)}</span>
-                    <div style="flex:1; height:8px; border-radius:999px; background:var(--color-neutral-200); overflow:hidden;"><div style="height:100%; width:${peso * 100}%; background:var(--color-accent);"></div></div>
-                    <span style="width:44px; text-align:right; font-size:12px; font-family:var(--font-heading);">${Math.round(peso * 100)}%</span>
-                  </div>`
-                  )
-                  .join("")}
-              </div>
-            </details>`;
-          })()}
+          ${renderPonderacionPanel(ev, r.ranking[0] && r.ranking[0].pesos, r.detalle_pesos)}
         </div>
       </div>
 
@@ -1741,6 +1907,7 @@ async function renderResultado(evId) {
     </div>`;
 
   await mountScreen("evaluaciones", html);
+  bindPonderacionPanelEvents(evId, r.detalle_pesos);
 
   const botones = document.getElementById("validacion-botones");
   if (botones) {

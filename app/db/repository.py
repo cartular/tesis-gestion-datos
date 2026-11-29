@@ -52,6 +52,23 @@ from app.db.orm import (
 )
 
 
+# Datos del relevamiento usados para la ponderación de factores de adecuación
+# (Anexo B.9, Tabla B.29): mismos nombres en Organizacion, OrganizacionORM y
+# el schema de la API (app/api/main.py:OrganizacionIn).
+CAMPOS_RELEVAMIENTO_PONDERACION = (
+    "cantidad_sedes",
+    "opera_en_mas_de_un_pais",
+    "cantidad_sistemas_criticos",
+    "intercambios_automatizados",
+    "conviven_sistemas_heredados_y_nube",
+    "organismo_control_audita",
+    "certificacion_exigida",
+    "trata_datos_sensibles",
+    "personal_gestion_datos",
+    "presupuesto_asignado",
+)
+
+
 def normalizar_texto(valor: str) -> str:
     """Minúsculas, sin tildes, espacios repetidos colapsados (para dedup)."""
     valor = valor.strip().lower()
@@ -99,6 +116,7 @@ def _organizacion_de_orm(row: OrganizacionORM) -> Organizacion:
         cantidad_personas=row.cantidad_personas,
         categoria_tamano=row.categoria_tamano,
         prioridades=prioridades,
+        **{campo: getattr(row, campo) for campo in CAMPOS_RELEVAMIENTO_PONDERACION},
         creado_en=row.creado_en,
         creado_por=row.creado_por,
         actualizado_en=row.actualizado_en,
@@ -136,6 +154,8 @@ def _resultado_de_json(data: dict | None) -> ResultadoConsolidado | None:
         recomendacion=Recomendacion(**data["recomendacion"]),
         roadmap=Roadmap(acciones=[_AccionRoadmap(**a) for a in data["roadmap"]["acciones"]]),
         explicacion_general=data["explicacion_general"],
+        detalle_pesos=data.get("detalle_pesos", {}),
+        explicacion_pesos=data.get("explicacion_pesos", ""),
     )
 
 
@@ -199,6 +219,8 @@ def _resultado_a_json(resultado: ResultadoConsolidado | None) -> str | None:
             ]
         },
         "explicacion_general": resultado.explicacion_general,
+        "detalle_pesos": resultado.detalle_pesos,
+        "explicacion_pesos": resultado.explicacion_pesos,
     }
     return json.dumps(payload, default=_default)
 
@@ -238,6 +260,7 @@ def _evaluacion_de_orm(row: EvaluacionORM) -> Evaluacion:
         resultado=_resultado_de_json(json.loads(row.resultado_json) if row.resultado_json else None),
         observaciones_validacion=row.observaciones_validacion,
         contexto=json.loads(row.contexto_json) if row.contexto_json else {},
+        ajustes_pesos=json.loads(row.ajustes_pesos_json) if row.ajustes_pesos_json else {},
         creado_en=row.creado_en,
         creado_por=row.creado_por,
         actualizado_en=row.actualizado_en,
@@ -318,6 +341,7 @@ class SQLStore:
                 categoria_tamano=org.categoria_tamano,
                 creado_en=org.creado_en,
                 creado_por=org.creado_por,
+                **{campo: getattr(org, campo) for campo in CAMPOS_RELEVAMIENTO_PONDERACION},
             )
             row.prioridades = [
                 PrioridadORM(id=p.id, texto=p.texto, orden=p.orden, descripcion=p.descripcion, horizonte=p.horizonte)
@@ -346,6 +370,8 @@ class SQLStore:
             row.entorno_tecnologico_descripcion = org.entorno_tecnologico_descripcion
             row.cantidad_personas = org.cantidad_personas
             row.categoria_tamano = org.categoria_tamano
+            for campo in CAMPOS_RELEVAMIENTO_PONDERACION:
+                setattr(row, campo, getattr(org, campo))
             row.actualizado_en = org.actualizado_en or datetime.utcnow()
             row.actualizado_por = org.actualizado_por
             row.prioridades = [
@@ -549,6 +575,20 @@ class SQLStore:
             s.commit()
             row = s.get(
                 EvaluacionORM, ev.id, options=[joinedload(EvaluacionORM.respuestas), joinedload(EvaluacionORM.objetivos)]
+            )
+            return _evaluacion_de_orm(row)
+
+    def guardar_ajustes_pesos(self, ev_id: str, ajustes: dict) -> Evaluacion:
+        """Persiste los ajustes de nivel del consultor (Anexo B.9). No reprocesa
+        la evaluación: eso lo hace el llamador (orchestrator.procesar_evaluacion)."""
+        with self._session() as s:
+            row = s.get(EvaluacionORM, ev_id)
+            if row is None:
+                raise ValueError(f"Evaluación {ev_id} no encontrada")
+            row.ajustes_pesos_json = json.dumps(ajustes) if ajustes else None
+            s.commit()
+            row = s.get(
+                EvaluacionORM, ev_id, options=[joinedload(EvaluacionORM.respuestas), joinedload(EvaluacionORM.objetivos)]
             )
             return _evaluacion_de_orm(row)
 

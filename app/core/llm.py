@@ -46,11 +46,6 @@ class LLMClient(ABC):
         para un marco, con su justificación (4.7 / 5.9.3)."""
 
     @abstractmethod
-    def determinar_pesos(self, contexto: dict) -> tuple[dict[str, float], str]:
-        """Determina la ponderación de los cinco factores de adecuación (4.8.1)
-        y la justificación asociada. Debe devolver pesos que sumen 1.0."""
-
-    @abstractmethod
     def generar_texto(self, prompt: str, contexto: dict) -> str:
         """Genera contenido explicativo en lenguaje natural (comparaciones,
         justificación de la recomendación, asistencia al roadmap, informe;
@@ -73,6 +68,12 @@ _RE_ACCION_ROADMAP = re.compile(
     r"fortalecer la capacidad '(?P<cap>.+?)' \(brecha=(?P<brecha>\d+), de nivel "
     r"(?P<ea>\d+) a (?P<eo>\d+)\), tomando como referencia las prácticas de "
     r"(?P<marco>.+?)\."
+)
+_RE_EXPLICACION_PESOS = re.compile(
+    r"La ponderación de los factores de adecuación para (?P<org>.+?) se determinó aplicando "
+    r"siempre el mismo procedimiento de tres pasos \(nivel neutro, ajuste por regla documentada, "
+    r"normalización\)\. Los pesos finales son: (?P<pesos>.+?)\. Los factores ajustados por el "
+    r"consultor respecto del nivel de regla son: (?P<ajustados>.+?)\."
 )
 
 
@@ -129,6 +130,26 @@ def _texto_de_ejemplo(prompt: str) -> str | None:
             f"{m['ea']} a {m['eo']} (brecha actual: {m['brecha']})."
         )
 
+    m = _RE_EXPLICACION_PESOS.search(prompt)
+    if m:
+        if m["ajustados"] == "ninguno":
+            nota_ajuste = (
+                "Ningún factor fue ajustado manualmente por el consultor: los pesos surgen "
+                "íntegramente de las reglas documentadas en el Anexo B.9."
+            )
+        else:
+            nota_ajuste = (
+                f"El consultor ajustó el nivel de los siguientes factores respecto del "
+                f"resultado de la regla, dejando registrada su justificación: {m['ajustados']}."
+            )
+        return (
+            f"La ponderación de los factores de adecuación para {m['org']} se obtuvo aplicando "
+            "el procedimiento de tres pasos definido en el apartado 4.8.1: un punto de partida "
+            "neutro con los cinco factores en igual nivel de importancia, un ajuste según datos "
+            "concretos del relevamiento organizacional y la normalización de los niveles "
+            f"resultantes. Los pesos finales obtenidos son: {m['pesos']}. {nota_ajuste}"
+        )
+
     return None
 
 
@@ -153,16 +174,6 @@ class MockLLMClient(LLMClient):
             f"de contexto disponible, el resultado de la regla es '{nivel}'."
         )
         return ValoracionIA(nivel=nivel, justificacion=justificacion)
-
-    def determinar_pesos(self, contexto: dict) -> tuple[dict[str, float], str]:
-        from app.core.weighting import pesos_por_regla  # import local: evita ciclo
-
-        pesos, motivo = pesos_por_regla(contexto)
-        justificacion = (
-            "[Rúbrica determinística] La ponderación se determinó aplicando la "
-            f"regla estable documentada para el contexto organizacional: {motivo}."
-        )
-        return pesos, justificacion
 
     def generar_texto(self, prompt: str, contexto: dict) -> str:
         # Redacción de ejemplo determinística (ver _texto_de_ejemplo): usa los
@@ -211,19 +222,6 @@ class AnthropicLLMClient(LLMClient):
         )
         texto = self._llamar(prompt)
         return ValoracionIA(nivel=nivel, justificacion=texto)
-
-    def determinar_pesos(self, contexto: dict) -> tuple[dict[str, float], str]:
-        from app.core.weighting import pesos_por_regla
-
-        pesos, motivo = pesos_por_regla(contexto)
-        prompt = (
-            "Redactá en 3-4 oraciones, en español, la justificación de la "
-            f"siguiente ponderación de factores de adecuación: {pesos}, "
-            f"determinada mediante la siguiente regla: {motivo}, para una "
-            f"organización con este contexto: {contexto}."
-        )
-        texto = self._llamar(prompt)
-        return pesos, texto
 
     def generar_texto(self, prompt: str, contexto: dict) -> str:
         return self._llamar(prompt)

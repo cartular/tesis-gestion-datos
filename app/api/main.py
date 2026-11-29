@@ -47,12 +47,15 @@ from app.core.models import (
     derivar_entorno_legacy,
     derivar_tamano_legacy,
 )
+from app.core.gaps import calcular_brechas
 from app.core.orchestrator import procesar_evaluacion, validar_evaluacion
+from app.core.weighting import calcular_pesos
 from app.data.capacidades import CAPACIDADES
 from app.data.frameworks import MARCOS
-from app.db.repository import normalizar_texto, store
+from app.db.repository import CAMPOS_RELEVAMIENTO_PONDERACION, normalizar_texto, store
 from app.db.seed import seed_usuario_demo
 from app.db.storage import eliminar_archivo, guardar_archivo, ruta_de
+from datetime import datetime
 
 _llm_client = build_llm_client()
 MAX_DOCUMENTO_BYTES = 20 * 1024 * 1024  # 20 MB
@@ -255,6 +258,20 @@ class OrganizacionIn(BaseModel):
     prioridades: list[PrioridadIn] = []
     confirmar_duplicado: bool = False  # true = el usuario ya vio la advertencia y confirma igual
 
+    # Relevamiento para la ponderación de factores de adecuación (Anexo B.9,
+    # Tabla B.29). Opcionales: si no se completan, el factor correspondiente
+    # conserva el nivel 2 con "sustento parcial" (ver app/core/weighting.py).
+    cantidad_sedes: int | None = Field(ge=1, default=None)
+    opera_en_mas_de_un_pais: bool | None = None
+    cantidad_sistemas_criticos: int | None = Field(ge=0, default=None)
+    intercambios_automatizados: bool | None = None
+    conviven_sistemas_heredados_y_nube: bool | None = None
+    organismo_control_audita: bool | None = None
+    certificacion_exigida: bool | None = None
+    trata_datos_sensibles: bool | None = None
+    personal_gestion_datos: int | None = Field(ge=0, default=None)
+    presupuesto_asignado: bool | None = None
+
     @field_validator("email")
     @classmethod
     def _email_valido(cls, v):
@@ -305,6 +322,18 @@ class DuplicadosCheckIn(BaseModel):
 class ValidacionIn(BaseModel):
     decision: str  # "aprobar" | "observar" | "rechazar"
     observaciones: str | None = None
+
+
+class AjusteFactorIn(BaseModel):
+    nivel: int = Field(ge=1, le=3)
+    justificacion: str = Field(min_length=1)
+
+
+class AjustesPesosIn(BaseModel):
+    """Ajuste del consultor al nivel de uno o más factores de adecuación
+    (Anexo B.9): el peso nunca se edita de manera directa, solo el nivel, y
+    la justificación es obligatoria."""
+    ajustes: dict[str, AjusteFactorIn]
 
 
 async def _body(request: Request, modelo):
@@ -403,6 +432,7 @@ async def crear_organizacion(request: Request):
         categoria_tamano=categoria_tamano,
         prioridades=_construir_prioridades(body.prioridades),
         creado_por=usuario.id,
+        **{campo: getattr(body, campo) for campo in CAMPOS_RELEVAMIENTO_PONDERACION},
     )
     org = store.crear_organizacion(org)
     store.registrar_auditoria(AuditEvent(entidad="organizacion", entidad_id=org.id, accion="crear", usuario_id=usuario.id))
@@ -445,6 +475,7 @@ async def editar_organizacion(request: Request):
         cantidad_personas=body.cantidad_personas,
         categoria_tamano=categoria_tamano,
         prioridades=_construir_prioridades(body.prioridades),
+        **{campo: getattr(body, campo) for campo in CAMPOS_RELEVAMIENTO_PONDERACION},
         creado_en=existente.creado_en,
         creado_por=existente.creado_por,
         actualizado_en=datetime.utcnow(),
@@ -725,6 +756,71 @@ async def finalizar_evaluacion(request: Request):
     return JSONResponse(evaluacion_a_dict(ev, TOTAL_CAPACIDADES))
 
 
+async def ajustar_pesos_evaluacion(request: Request):
+    """
+    Ajuste del consultor al nivel de un factor de adecuación (Anexo B.9): el
+    consultor puede modificar el nivel (no el peso de manera directa) con
+    justificación obligatoria. Reprocesa la evaluación (procesar_evaluacion,
+    sin modificar) para que el nuevo nivel se refleje en los pesos, el
+    ranking, la recomendación y el roadmap.
+    """
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    ev_id = request.path_params["ev_id"]
+    ev = store.obtener_evaluacion(ev_id)
+    if not ev:
+        return JSONResponse({"error": "evaluación no encontrada"}, status_code=404)
+    if ev.estado.value not in ("pendiente_validacion", "observado_reproceso"):
+        return JSONResponse(
+            {"error": "Solo se puede ajustar la ponderación de una evaluación procesada y aún no validada."},
+            status_code=409,
+        )
+
+    body, error = await _body(request, AjustesPesosIn)
+    if error:
+        return error
+    if not body.ajustes:
+        return JSONResponse({"error": "se requiere al menos un ajuste"}, status_code=422)
+
+    org = store.obtener_organizacion(ev.organizacion_id)
+    if not org:
+        return JSONResponse({"error": "organización no encontrada"}, status_code=404)
+
+    ahora = datetime.utcnow().isoformat()
+    nuevos_ajustes = {
+        factor: {
+            "nivel": a.nivel,
+            "justificacion": a.justificacion.strip(),
+            "ajustado_por": usuario.id,
+            "ajustado_en": ahora,
+        }
+        for factor, a in body.ajustes.items()
+    }
+    ajustes_finales = {**ev.ajustes_pesos, **nuevos_ajustes}
+
+    # Se valida con la misma regla que aplicará el reprocesamiento, para
+    # devolver 422 (y no un error interno) ante un factor inexistente, un
+    # nivel inválido o una justificación vacía.
+    brechas = calcular_brechas(ev.respuestas, ev.objetivos)
+    try:
+        calcular_pesos(brechas, org, ajustes_finales)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+
+    store.guardar_ajustes_pesos(ev.id, ajustes_finales)
+    ev = store.obtener_evaluacion(ev.id)
+
+    ev = procesar_evaluacion(ev, org, _llm_client)
+    ev.actualizado_por = usuario.id
+    ev = store.guardar_resultado_evaluacion(ev)
+    store.registrar_auditoria(
+        AuditEvent(entidad="evaluacion", entidad_id=ev.id, accion="ajustar_pesos", usuario_id=usuario.id)
+    )
+
+    return JSONResponse(evaluacion_a_dict(ev, TOTAL_CAPACIDADES))
+
+
 async def listar_evaluaciones(request: Request):
     usuario = await require_auth(request)
     if isinstance(usuario, JSONResponse):
@@ -833,6 +929,7 @@ routes = [
     Route("/evaluaciones/{ev_id}", obtener_evaluacion, methods=["GET"]),
     Route("/evaluaciones/{ev_id}/respuestas", guardar_respuestas_parciales, methods=["PATCH"]),
     Route("/evaluaciones/{ev_id}/finalizar", finalizar_evaluacion, methods=["POST"]),
+    Route("/evaluaciones/{ev_id}/ajustar-pesos", ajustar_pesos_evaluacion, methods=["POST"]),
     Route("/evaluaciones/{ev_id}/validar", validar_evaluacion_endpoint, methods=["POST"]),
     Route("/evaluaciones/{ev_id}/informe", generar_informe, methods=["GET"]),
 ]

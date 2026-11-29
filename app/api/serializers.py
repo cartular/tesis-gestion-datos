@@ -7,6 +7,7 @@ from app.core.models import (
     ResultadoConsolidado,
     Usuario,
 )
+from app.db.repository import CAMPOS_RELEVAMIENTO_PONDERACION
 
 
 def documento_a_dict(doc: Documento) -> dict:
@@ -42,6 +43,8 @@ def organizacion_a_dict(org: Organizacion, evaluaciones_count: int = 0, ultima_e
         "entorno_tecnologico_descripcion": org.entorno_tecnologico_descripcion,
         "cantidad_personas": org.cantidad_personas,
         "categoria_tamano": org.categoria_tamano,
+        # Relevamiento para la ponderación de factores de adecuación (Anexo B.9).
+        **{campo: getattr(org, campo) for campo in CAMPOS_RELEVAMIENTO_PONDERACION},
         "prioridades": [
             {"id": p.id, "texto": p.texto, "orden": p.orden, "descripcion": p.descripcion, "horizonte": p.horizonte}
             for p in sorted(org.prioridades, key=lambda p: p.orden)
@@ -121,6 +124,8 @@ def resultado_a_dict(resultado: ResultadoConsolidado) -> dict:
             ]
         },
         "explicacion_general": resultado.explicacion_general,
+        "detalle_pesos": resultado.detalle_pesos,
+        "explicacion_pesos": resultado.explicacion_pesos,
     }
 
 
@@ -147,6 +152,7 @@ def evaluacion_a_dict(ev: Evaluacion, total_capacidades: int = 0) -> dict:
         ],
         "resultado": resultado_a_dict(ev.resultado) if ev.resultado else None,
         "observaciones_validacion": ev.observaciones_validacion,
+        "ajustes_pesos": ev.ajustes_pesos,
         "contexto": ev.contexto,
         "creado_en": ev.creado_en.isoformat(),
         "creado_por": ev.creado_por,
