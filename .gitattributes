@@ -1,0 +1,6 @@
+# Los scripts de shell siempre con saltos de línea Unix (LF), sin importar
+# el sistema operativo o la configuración de autocrlf de quien clona el
+# repositorio (en Windows, un CRLF acá rompe el entrypoint de Docker con un
+# "No such file or directory" engañoso al interpretar el shebang).
+*.sh text eol=lf
+docker-entrypoint.sh text eol=lf
