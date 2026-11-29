@@ -16,6 +16,7 @@ crearla.
 from __future__ import annotations
 
 import json
+import os
 import re
 from contextlib import asynccontextmanager
 
@@ -53,7 +54,7 @@ from app.core.weighting import calcular_pesos
 from app.data.capacidades import CAPACIDADES
 from app.data.frameworks import MARCOS
 from app.db.repository import CAMPOS_RELEVAMIENTO_PONDERACION, normalizar_texto, store
-from app.db.seed import seed_usuario_demo
+from app.db.seed import seed_organizacion_demo, seed_usuario_demo
 from app.db.storage import eliminar_archivo, guardar_archivo, ruta_de
 from datetime import datetime
 
@@ -220,6 +221,29 @@ async def editar_usuario_endpoint(request: Request):
     actualizado = store.editar_usuario(actualizado)
     store.registrar_auditoria(AuditEvent(entidad="usuario", entidad_id=actualizado.id, accion="editar", usuario_id=admin.id))
     return JSONResponse(usuario_a_dict(actualizado))
+
+
+async def estado_componente_ia(request: Request):
+    """
+    Estado del componente de inteligencia artificial (apartado 5.9 / 6.3.5):
+    de solo lectura. El proveedor puede cambiarse (ver app/core/llm.py,
+    build_llm_client), pero la temperatura permanece fija en 0 por diseño
+    — es un resguardo explícito para la reproducibilidad (RNF-10), no un
+    parámetro de configuración — por eso no se expone como editable acá.
+    """
+    usuario = await require_admin(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    conectado = bool(os.environ.get("ANTHROPIC_API_KEY"))
+    return JSONResponse(
+        {
+            "proveedor": "anthropic" if conectado else "mock",
+            "proveedor_label": "Anthropic (Claude)" if conectado else "Rúbrica determinística (sin conexión)",
+            "modelo": "claude-sonnet-4-5-20250929" if conectado else None,
+            "temperatura": 0,
+            "temperatura_configurable": False,
+        }
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -901,6 +925,7 @@ async def healthcheck(request: Request):
 @asynccontextmanager
 async def lifespan(app: Starlette):
     seed_usuario_demo()
+    seed_organizacion_demo()
     yield
 
 
@@ -912,6 +937,7 @@ routes = [
     Route("/usuarios", listar_usuarios_endpoint, methods=["GET"]),
     Route("/usuarios", crear_usuario_endpoint, methods=["POST"]),
     Route("/usuarios/{user_id}", editar_usuario_endpoint, methods=["PATCH"]),
+    Route("/sistema/ia", estado_componente_ia, methods=["GET"]),
     Route("/capacidades", listar_capacidades),
     Route("/marcos", listar_marcos),
     Route("/organizaciones", crear_organizacion, methods=["POST"]),

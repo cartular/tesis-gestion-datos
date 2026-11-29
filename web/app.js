@@ -280,6 +280,7 @@ async function route() {
         break;
       case "ajustes":
         if (params[0] === "usuarios") await renderUsuarios();
+        else if (params[0] === "ia") await renderEstadoIA();
         else await renderAjustes();
         break;
       default:
@@ -1982,7 +1983,13 @@ async function renderAjustes() {
     },
     { titulo: "Base de conocimiento de marcos", desc: "Administración de marcos, versiones y matriz de correspondencia." },
     { titulo: "Umbrales de configuración", desc: "Tramos de tamaño de organización y ponderación de factores." },
-    { titulo: "Componente de redacción asistida", desc: "Proveedor y temperatura del modelo empleado en las justificaciones." },
+    {
+      titulo: "Componente de redacción asistida",
+      desc: "Proveedor del modelo empleado en las justificaciones (la temperatura permanece fija en 0 por diseño, para asegurar reproducibilidad).",
+      disponible: esAdmin(),
+      href: "#/ajustes/ia",
+      soloAdmin: true,
+    },
   ];
   const html = `
     <div style="max-width:820px;">
@@ -2015,6 +2022,50 @@ async function renderAjustes() {
 // ---------------------------------------------------------------------------
 
 const nuevoUsuarioState = { mostrando: false, nombre: "", email: "", password: "", rol: "CONSULTANT", error: null, guardando: false };
+
+async function renderEstadoIA() {
+  if (!esAdmin()) {
+    await mountScreen(
+      "ajustes",
+      `<div style="max-width:640px;"><div class="banner banner-error">Esta sección requiere rol de administrador.</div>
+      <button class="btn btn-ghost" style="margin-top:14px;" data-nav="#/ajustes">← Volver a Ajustes</button></div>`
+    );
+    return;
+  }
+  await mountScreen("ajustes", `<div style="max-width:720px;"><div class="skeleton-row"></div></div>`);
+  const estado = await api("GET", "/sistema/ia");
+  const html = `
+    <div style="max-width:720px;">
+      <button class="btn btn-ghost" style="margin-bottom:14px;" data-nav="#/ajustes">← Volver a Ajustes</button>
+      <h1 style="font-size:40px; margin-bottom:8px;">Componente de redacción asistida</h1>
+      <p class="text-muted" style="font-size:15px; margin-bottom:28px;">El componente de inteligencia artificial no decide ningún valor numérico (brechas, factores de adecuación, pesos, ranking): se limita a redactar en lenguaje natural las justificaciones y explicaciones sobre resultados ya calculados por reglas explícitas (apartado 5.9).</p>
+      <div class="card elev-sm" style="padding:28px; gap:18px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:16px;">
+          <div>
+            <div class="text-muted" style="font-size:12px;">Proveedor activo</div>
+            <div style="font-family:var(--font-heading); font-size:20px;">${esc(estado.proveedor_label)}</div>
+          </div>
+          <span class="tag ${estado.proveedor === "anthropic" ? "tag-accent-2" : "tag-neutral"}">${estado.proveedor === "anthropic" ? "Conectado" : "Sin conexión"}</span>
+        </div>
+        ${estado.modelo ? `<div><div class="text-muted" style="font-size:12px;">Modelo</div><div style="font-size:14px;">${esc(estado.modelo)}</div></div>` : ""}
+        <hr class="hr" style="margin:4px 0;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:16px;">
+          <div>
+            <div class="text-muted" style="font-size:12px;">Temperatura</div>
+            <div style="font-size:14px;">${estado.temperatura} (fija, no editable)</div>
+          </div>
+          <span class="tag tag-outline">Resguardo de diseño</span>
+        </div>
+        <p class="text-muted" style="font-size:12.5px; margin:0;">La temperatura se mantiene en 0 por diseño — favorece que el modelo responda de manera consistente ante la misma entrada (apartado 6.3.5) — y por eso no se expone como parámetro configurable, a diferencia de los umbrales de ponderación.</p>
+      </div>
+      ${
+        estado.proveedor !== "anthropic"
+          ? `<div class="banner" style="margin-top:20px;">Mientras no haya una <code>ANTHROPIC_API_KEY</code> configurada en el servidor, el sistema redacta con una rúbrica determinística de ejemplo (sin llamadas de red). Para conectar el modelo real, configurá esa variable de entorno y reiniciá el servidor.</div>`
+          : ""
+      }
+    </div>`;
+  await mountScreen("ajustes", html);
+}
 
 async function renderUsuarios() {
   if (!esAdmin()) {
