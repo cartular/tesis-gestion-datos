@@ -20,6 +20,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.configuracion import umbrales_por_defecto
 from app.core.models import (
     AuditEvent,
     Documento,
@@ -27,6 +28,7 @@ from app.core.models import (
     EstadoEvaluacion,
     ObjetivoMejora,
     Organizacion,
+    ParametroConfiguracion,
     PrioridadEstrategica,
     Recomendacion,
     RespuestaRelevamiento,
@@ -46,6 +48,7 @@ from app.db.orm import (
     EvaluacionORM,
     ObjetivoORM,
     OrganizacionORM,
+    ParametroConfiguracionORM,
     PrioridadORM,
     RespuestaORM,
     UserORM,
@@ -223,6 +226,13 @@ def _resultado_a_json(resultado: ResultadoConsolidado | None) -> str | None:
         "explicacion_pesos": resultado.explicacion_pesos,
     }
     return json.dumps(payload, default=_default)
+
+
+def _parametro_de_orm(row: ParametroConfiguracionORM) -> ParametroConfiguracion:
+    return ParametroConfiguracion(
+        id=row.id, clave=row.clave, valor=row.valor, nota=row.nota,
+        creado_por=row.creado_por, creado_en=row.creado_en,
+    )
 
 
 def _documento_de_orm(row: DocumentoORM) -> Documento:
@@ -699,6 +709,52 @@ class SQLStore:
                 )
             )
             s.commit()
+
+    # --- Umbrales de configuración (apartado 4.8.3 / Anexo B.9) --------------
+    def crear_parametro_configuracion(self, clave: str, valor: float, creado_por: str | None, nota: str | None) -> ParametroConfiguracion:
+        """Versiona un nuevo valor: nunca sobrescribe el anterior (ver ParametroConfiguracionORM)."""
+        parametro = ParametroConfiguracion(clave=clave, valor=valor, nota=nota, creado_por=creado_por)
+        with self._session() as s:
+            row = ParametroConfiguracionORM(
+                id=parametro.id, clave=parametro.clave, valor=parametro.valor,
+                nota=parametro.nota, creado_por=parametro.creado_por, creado_en=parametro.creado_en,
+            )
+            s.add(row)
+            s.commit()
+            s.refresh(row)
+            return _parametro_de_orm(row)
+
+    def obtener_umbrales_vigentes(self) -> dict[str, float]:
+        """El valor vigente de cada umbral es el de su fila más reciente; si nunca
+        se editó, se usa el valor por defecto del catálogo (app/core/configuracion.py)."""
+        vigentes = umbrales_por_defecto()
+        with self._session() as s:
+            for clave in vigentes:
+                row = (
+                    s.execute(
+                        select(ParametroConfiguracionORM)
+                        .where(ParametroConfiguracionORM.clave == clave)
+                        .order_by(ParametroConfiguracionORM.creado_en.desc())
+                    )
+                    .scalars()
+                    .first()
+                )
+                if row is not None:
+                    vigentes[clave] = row.valor
+        return vigentes
+
+    def historial_parametro(self, clave: str) -> list[ParametroConfiguracion]:
+        with self._session() as s:
+            filas = (
+                s.execute(
+                    select(ParametroConfiguracionORM)
+                    .where(ParametroConfiguracionORM.clave == clave)
+                    .order_by(ParametroConfiguracionORM.creado_en.desc())
+                )
+                .scalars()
+                .all()
+            )
+            return [_parametro_de_orm(r) for r in filas]
 
 
 store = SQLStore()

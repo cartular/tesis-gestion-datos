@@ -48,6 +48,7 @@ from app.core.models import (
     derivar_entorno_legacy,
     derivar_tamano_legacy,
 )
+from app.core.configuracion import UMBRALES_CATALOGO, validar_valor
 from app.core.gaps import calcular_brechas
 from app.core.orchestrator import procesar_evaluacion, validar_evaluacion
 from app.core.weighting import calcular_pesos
@@ -221,6 +222,76 @@ async def editar_usuario_endpoint(request: Request):
     actualizado = store.editar_usuario(actualizado)
     store.registrar_auditoria(AuditEvent(entidad="usuario", entidad_id=actualizado.id, accion="editar", usuario_id=admin.id))
     return JSONResponse(usuario_a_dict(actualizado))
+
+
+class UmbralIn(BaseModel):
+    valor: float
+    nota: str | None = None
+
+
+async def listar_umbrales(request: Request):
+    """Umbrales configurables del motor (apartado 4.8.3 / Anexo B.9, Tabla B.30)."""
+    usuario = await require_admin(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    vigentes = store.obtener_umbrales_vigentes()
+    items = [
+        {
+            "clave": clave,
+            "label": meta["label"],
+            "descripcion": meta["descripcion"],
+            "apartado": meta["apartado"],
+            "minimo": meta["minimo"],
+            "maximo": meta["maximo"],
+            "valor_por_defecto": meta["default"],
+            "valor_actual": vigentes[clave],
+        }
+        for clave, meta in UMBRALES_CATALOGO.items()
+    ]
+    return JSONResponse(items)
+
+
+async def editar_umbral(request: Request):
+    usuario = await require_admin(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    clave = request.path_params["clave"]
+    body, error = await _body(request, UmbralIn)
+    if error:
+        return error
+
+    vigentes = store.obtener_umbrales_vigentes()
+    try:
+        validar_valor(clave, body.valor, vigentes)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+
+    parametro = store.crear_parametro_configuracion(clave, body.valor, usuario.id, body.nota)
+    store.registrar_auditoria(
+        AuditEvent(
+            entidad="parametro_configuracion", entidad_id=clave, accion="editar", usuario_id=usuario.id,
+            detalle=f"nuevo valor: {body.valor}" + (f" ({body.nota})" if body.nota else ""),
+        )
+    )
+    return JSONResponse(
+        {"clave": parametro.clave, "valor": parametro.valor, "nota": parametro.nota, "creado_en": parametro.creado_en.isoformat()}
+    )
+
+
+async def historial_umbral(request: Request):
+    usuario = await require_admin(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    clave = request.path_params["clave"]
+    if clave not in UMBRALES_CATALOGO:
+        return JSONResponse({"error": "parámetro desconocido"}, status_code=404)
+    historial = store.historial_parametro(clave)
+    return JSONResponse(
+        [
+            {"valor": p.valor, "nota": p.nota, "creado_por": p.creado_por, "creado_en": p.creado_en.isoformat()}
+            for p in historial
+        ]
+    )
 
 
 async def estado_componente_ia(request: Request):
@@ -771,7 +842,7 @@ async def finalizar_evaluacion(request: Request):
         return JSONResponse({"error": "organización no encontrada"}, status_code=404)
 
     # Procesamiento autónomo e ininterrumpido (5.5) — función sin modificar.
-    ev = procesar_evaluacion(ev, org, _llm_client)
+    ev = procesar_evaluacion(ev, org, _llm_client, store.obtener_umbrales_vigentes())
     ev.contexto = organizacion_a_dict(org)
     ev.actualizado_por = usuario.id
     ev = store.guardar_resultado_evaluacion(ev)
@@ -826,16 +897,17 @@ async def ajustar_pesos_evaluacion(request: Request):
     # Se valida con la misma regla que aplicará el reprocesamiento, para
     # devolver 422 (y no un error interno) ante un factor inexistente, un
     # nivel inválido o una justificación vacía.
+    umbrales_vigentes = store.obtener_umbrales_vigentes()
     brechas = calcular_brechas(ev.respuestas, ev.objetivos)
     try:
-        calcular_pesos(brechas, org, ajustes_finales)
+        calcular_pesos(brechas, org, ajustes_finales, umbrales_vigentes)
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=422)
 
     store.guardar_ajustes_pesos(ev.id, ajustes_finales)
     ev = store.obtener_evaluacion(ev.id)
 
-    ev = procesar_evaluacion(ev, org, _llm_client)
+    ev = procesar_evaluacion(ev, org, _llm_client, umbrales_vigentes)
     ev.actualizado_por = usuario.id
     ev = store.guardar_resultado_evaluacion(ev)
     store.registrar_auditoria(
@@ -938,6 +1010,9 @@ routes = [
     Route("/usuarios", crear_usuario_endpoint, methods=["POST"]),
     Route("/usuarios/{user_id}", editar_usuario_endpoint, methods=["PATCH"]),
     Route("/sistema/ia", estado_componente_ia, methods=["GET"]),
+    Route("/sistema/umbrales", listar_umbrales, methods=["GET"]),
+    Route("/sistema/umbrales/{clave}", editar_umbral, methods=["PATCH"]),
+    Route("/sistema/umbrales/{clave}/historial", historial_umbral, methods=["GET"]),
     Route("/capacidades", listar_capacidades),
     Route("/marcos", listar_marcos),
     Route("/organizaciones", crear_organizacion, methods=["POST"]),

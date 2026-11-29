@@ -291,6 +291,24 @@ def derivar_entorno_legacy(entorno_tecnologico_nivel: int) -> str:
 # ---------------------------------------------------------------------------
 
 @dataclass
+class ParametroConfiguracion:
+    """
+    Un valor versionado de un umbral configurable (apartado 4.8.3 y Anexo
+    B.9, Tabla B.30: ver app/core/configuracion.py para el catálogo y el
+    criterio de qué umbrales se exponen acá). Nunca se sobrescribe: cada
+    cambio agrega una fila nueva con una marca de tiempo posterior, y el
+    valor vigente es el más reciente para esa clave (misma lógica de
+    conservación histórica que el apartado 5.7.4 aplica a los marcos).
+    """
+    clave: str
+    valor: float
+    nota: Optional[str] = None
+    creado_por: Optional[str] = None
+    id: str = field(default_factory=_new_id)
+    creado_en: datetime = field(default_factory=datetime.utcnow)
+
+
+@dataclass
 class AuditEvent:
     entidad: str  # "organizacion" | "evaluacion"
     entidad_id: str

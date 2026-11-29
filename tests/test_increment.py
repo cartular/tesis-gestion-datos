@@ -558,3 +558,78 @@ def test_no_se_puede_ajustar_pesos_de_evaluacion_sin_procesar(client, auth_heade
         headers=auth_headers,
     )
     assert r.status_code == 409
+
+
+# --- Umbrales de configuración (apartado 4.8.3 / Anexo B.9) ------------------
+
+def test_listar_umbrales(client, auth_headers):
+    r = client.get("/sistema/umbrales", headers=auth_headers)
+    assert r.status_code == 200
+    claves = {u["clave"] for u in r.json()}
+    assert claves == {
+        "umbral_proximidad",
+        "funcional_pct_capacidades_brecha",
+        "tecnica_sistemas_nivel_bajo",
+        "tecnica_sistemas_nivel_alto",
+    }
+    proximidad = next(u for u in r.json() if u["clave"] == "umbral_proximidad")
+    assert proximidad["valor_actual"] == 0.15
+
+
+def test_editar_umbral_requiere_sesion(client):
+    r = client.patch("/sistema/umbrales/umbral_proximidad", json={"valor": 0.2})
+    assert r.status_code == 401
+
+
+def test_editar_umbral_y_ver_historial(client, auth_headers):
+    r = client.patch(
+        "/sistema/umbrales/umbral_proximidad",
+        json={"valor": 0.25, "nota": "Ajuste de prueba"},
+        headers=auth_headers,
+    )
+    assert r.status_code == 200
+    assert r.json()["valor"] == 0.25
+
+    r2 = client.get("/sistema/umbrales", headers=auth_headers)
+    proximidad = next(u for u in r2.json() if u["clave"] == "umbral_proximidad")
+    assert proximidad["valor_actual"] == 0.25
+    assert proximidad["valor_por_defecto"] == 0.15  # el default no cambia, solo el vigente
+
+    r3 = client.get("/sistema/umbrales/umbral_proximidad/historial", headers=auth_headers)
+    assert r3.status_code == 200
+    assert r3.json()[0]["valor"] == 0.25
+    assert r3.json()[0]["nota"] == "Ajuste de prueba"
+
+
+def test_editar_umbral_fuera_de_rango(client, auth_headers):
+    r = client.patch(
+        "/sistema/umbrales/funcional_pct_capacidades_brecha",
+        json={"valor": 1.5},
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+
+
+def test_editar_umbral_tecnico_inconsistente(client, auth_headers):
+    r = client.patch(
+        "/sistema/umbrales/tecnica_sistemas_nivel_bajo",
+        json={"valor": 20},  # mayor al nivel_alto vigente (10)
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+
+
+def test_editar_umbral_parametro_inexistente(client, auth_headers):
+    r = client.patch("/sistema/umbrales/no_existe", json={"valor": 1}, headers=auth_headers)
+    assert r.status_code == 422
+
+
+# --- Estado del componente de IA ---------------------------------------------
+
+def test_estado_componente_ia(client, auth_headers):
+    r = client.get("/sistema/ia", headers=auth_headers)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["temperatura"] == 0
+    assert body["temperatura_configurable"] is False
+    assert body["proveedor"] == "mock"  # sin ANTHROPIC_API_KEY configurada en el entorno de test

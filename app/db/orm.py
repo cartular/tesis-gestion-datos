@@ -12,6 +12,7 @@ from datetime import datetime
 from sqlalchemy import (
     Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -174,6 +175,23 @@ class DocumentoORM(Base):
     creado_por: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     organizacion: Mapped[OrganizacionORM] = relationship(back_populates="documentos")
+
+
+class ParametroConfiguracionORM(Base):
+    """
+    Historial versionado de los umbrales configurables (ver
+    app/core/configuracion.py). Nunca se actualiza una fila existente: cada
+    cambio inserta una nueva, y el valor vigente de una clave es el de la
+    fila más reciente (mayor creado_en) para esa clave.
+    """
+    __tablename__ = "parametros_configuracion"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    clave: Mapped[str] = mapped_column(String(64), index=True)
+    valor: Mapped[float] = mapped_column(Float)
+    nota: Mapped[str | None] = mapped_column(Text, nullable=True)
+    creado_por: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
 class AuditEventORM(Base):

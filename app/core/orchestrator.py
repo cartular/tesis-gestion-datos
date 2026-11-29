@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
+from app.core.configuracion import umbrales_por_defecto
 from app.core.engine import FACTOR_LABELS, construir_recomendacion, evaluar_marcos
 from app.core.gaps import calcular_brechas, capacidades_requeridas
 from app.core.llm import LLMClient, build_llm_client
@@ -30,14 +31,24 @@ from datetime import datetime
 
 
 def procesar_evaluacion(
-    evaluacion: Evaluacion, organizacion: Organizacion, llm_client: LLMClient | None = None
+    evaluacion: Evaluacion,
+    organizacion: Organizacion,
+    llm_client: LLMClient | None = None,
+    umbrales: dict[str, float] | None = None,
 ) -> Evaluacion:
     """
     Ejecuta de manera autónoma e ininterrumpida todo el procesamiento
     (RF-06 a RF-14) y deja la evaluación en estado 'pendiente_validacion'
     (RF-15), lista para la única intervención humana prevista por el diseño.
+
+    `umbrales` son los valores vigentes de los parámetros configurables del
+    apartado 4.8.3 / Anexo B.9 (ver app/core/configuracion.py). Quien llama
+    con acceso a la base de datos (app/api/main.py) le pasa
+    `store.obtener_umbrales_vigentes()`; si no se pasan, se usan los valores
+    por defecto del catálogo (p. ej. en los tests del núcleo de dominio).
     """
     llm_client = llm_client or build_llm_client()
+    umbrales = umbrales if umbrales is not None else umbrales_por_defecto()
     evaluacion.estado = EstadoEvaluacion.PROCESANDO
 
     brechas = calcular_brechas(evaluacion.respuestas, evaluacion.objetivos)
@@ -47,10 +58,10 @@ def procesar_evaluacion(
     # determina el nivel de cada factor y el consultor puede haberlo ajustado
     # (evaluacion.ajustes_pesos, con justificación obligatoria). El componente
     # de IA no interviene en este cálculo.
-    pesos, detalle = calcular_pesos(brechas, organizacion, evaluacion.ajustes_pesos or None)
+    pesos, detalle = calcular_pesos(brechas, organizacion, evaluacion.ajustes_pesos or None, umbrales)
 
     ranking = evaluar_marcos(brechas, organizacion, llm_client, pesos)
-    recomendacion = construir_recomendacion(ranking, llm_client, organizacion)
+    recomendacion = construir_recomendacion(ranking, llm_client, organizacion, umbrales["umbral_proximidad"])
     roadmap = generar_roadmap(brechas_prioritarias, recomendacion, llm_client)
 
     resumen_pesos = ", ".join(

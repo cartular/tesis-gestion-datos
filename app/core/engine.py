@@ -21,10 +21,15 @@ from app.core.models import (
     Recomendacion,
     ResultadoAdecuacion,
 )
+from app.core.configuracion import umbrales_por_defecto
 from app.core.weighting import calcular_pesos
 from app.data.frameworks import MARCOS, MATRIZ_COBERTURA
 
-UMBRAL_PROXIMIDAD = 0.15  # ε, configurable (4.8.3)
+# δ (4.8.3): valor por defecto del catálogo de umbrales configurables (ver
+# app/core/configuracion.py). El valor efectivamente vigente puede haber
+# sido editado por un administrador; quien orquesta el procesamiento
+# (app/core/orchestrator.py) se lo pasa explícitamente a construir_recomendacion.
+UMBRAL_PROXIMIDAD = umbrales_por_defecto()["umbral_proximidad"]
 
 FACTOR_LABELS = {
     "funcional": "Funcional",
@@ -94,7 +99,10 @@ def detectar_proximidad(ranking: list[ResultadoAdecuacion], umbral: float = UMBR
 
 
 def construir_recomendacion(
-    ranking: list[ResultadoAdecuacion], llm_client: LLMClient, organizacion: Organizacion
+    ranking: list[ResultadoAdecuacion],
+    llm_client: LLMClient,
+    organizacion: Organizacion,
+    umbral_proximidad: float = UMBRAL_PROXIMIDAD,
 ) -> Recomendacion:
     """
     Selección individual o combinada (4.8.4): si hay proximidad entre los
@@ -104,7 +112,7 @@ def construir_recomendacion(
     if not ranking:
         return Recomendacion(tipo="individual", marcos_recomendados=[], justificacion="Sin marcos evaluados.", proximidad_detectada=False)
 
-    proximidad = detectar_proximidad(ranking)
+    proximidad = detectar_proximidad(ranking, umbral=umbral_proximidad)
 
     if proximidad:
         top = ranking[:2]

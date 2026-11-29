@@ -281,6 +281,7 @@ async function route() {
       case "ajustes":
         if (params[0] === "usuarios") await renderUsuarios();
         else if (params[0] === "ia") await renderEstadoIA();
+        else if (params[0] === "umbrales") await renderUmbrales();
         else await renderAjustes();
         break;
       default:
@@ -1982,7 +1983,13 @@ async function renderAjustes() {
       soloAdmin: true,
     },
     { titulo: "Base de conocimiento de marcos", desc: "Administración de marcos, versiones y matriz de correspondencia." },
-    { titulo: "Umbrales de configuración", desc: "Tramos de tamaño de organización y ponderación de factores." },
+    {
+      titulo: "Umbrales de configuración",
+      desc: "Parámetros de las reglas de ponderación (Anexo B.9) identificados como convenciones ajustables, versionados.",
+      disponible: esAdmin(),
+      href: "#/ajustes/umbrales",
+      soloAdmin: true,
+    },
     {
       titulo: "Componente de redacción asistida",
       desc: "Proveedor del modelo empleado en las justificaciones (la temperatura permanece fija en 0 por diseño, para asegurar reproducibilidad).",
@@ -2022,6 +2029,152 @@ async function renderAjustes() {
 // ---------------------------------------------------------------------------
 
 const nuevoUsuarioState = { mostrando: false, nombre: "", email: "", password: "", rol: "CONSULTANT", error: null, guardando: false };
+
+const umbralesState = {
+  editando: null, valor: "", nota: "", guardando: false, error: null,
+  historialAbierto: null, historial: null, historialCargando: false,
+};
+
+async function renderUmbrales() {
+  if (!esAdmin()) {
+    await mountScreen(
+      "ajustes",
+      `<div style="max-width:640px;"><div class="banner banner-error">Esta sección requiere rol de administrador.</div>
+      <button class="btn btn-ghost" style="margin-top:14px;" data-nav="#/ajustes">← Volver a Ajustes</button></div>`
+    );
+    return;
+  }
+  await mountScreen("ajustes", `<div style="max-width:820px;"><div class="skeleton-row"></div></div>`);
+  const umbrales = await api("GET", "/sistema/umbrales");
+  await pintarUmbrales(umbrales);
+}
+
+async function pintarUmbrales(umbrales) {
+  const s = umbralesState;
+  const html = `
+    <div style="max-width:820px;">
+      <button class="btn btn-ghost" style="margin-bottom:14px;" data-nav="#/ajustes">← Volver a Ajustes</button>
+      <h1 style="font-size:40px; margin-bottom:8px;">Umbrales de configuración</h1>
+      <p class="text-muted" style="font-size:15px; margin-bottom:28px;">Umbrales de las reglas de ponderación (apartado 4.8.3 y Anexo B.9, Tabla B.30) que la tesis identifica como convenciones ajustables — a diferencia de los que se apoyan en una referencia externa fija (p. ej. la clasificación de PyME de la Comisión Europea) o en una escala estructural del modelo, que permanecen fijos. Cada cambio queda versionado: no se sobrescribe el valor anterior.</p>
+      <div style="display:flex; flex-direction:column; gap:14px;">
+        ${umbrales
+          .map((u) => {
+            const enEdicion = s.editando === u.clave;
+            const historialAbierto = s.historialAbierto === u.clave;
+            return `<div class="card elev-sm" style="padding:24px;">
+              <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:16px;">
+                <div>
+                  <div style="display:flex; align-items:center; gap:10px;">
+                    <span style="font-family:var(--font-heading); font-size:17px;">${esc(u.label)}</span>
+                    <span class="tag tag-outline">${esc(u.apartado)}</span>
+                  </div>
+                  <p class="text-muted" style="font-size:13px; margin:6px 0 0; max-width:560px;">${esc(u.descripcion)}</p>
+                </div>
+                <div style="text-align:right; flex:none;">
+                  <div style="font-family:var(--font-heading); font-size:24px;">${u.valor_actual}</div>
+                  <div class="text-muted" style="font-size:11px;">por defecto: ${u.valor_por_defecto}</div>
+                </div>
+              </div>
+              <div style="display:flex; gap:16px; margin-top:14px;">
+                <button class="btn btn-ghost" type="button" data-editar-umbral="${esc(u.clave)}" style="font-size:12px; padding-inline:0;">${enEdicion ? "Cancelar" : "Editar"}</button>
+                <button class="btn btn-ghost" type="button" data-historial-umbral="${esc(u.clave)}" style="font-size:12px; padding-inline:0;">${historialAbierto ? "Ocultar historial" : "Ver historial"}</button>
+              </div>
+              ${
+                enEdicion
+                  ? `<div style="margin-top:14px; padding-top:14px; border-top:1px solid var(--color-divider); display:flex; flex-direction:column; gap:10px;">
+                      <div class="field"><label>Nuevo valor (entre ${u.minimo} y ${u.maximo})</label><input class="input" type="number" step="any" id="umbral-valor" value="${esc(s.valor)}"></div>
+                      <div class="field"><label>Nota (opcional)</label><textarea class="input" id="umbral-nota" placeholder="Motivo del ajuste.">${esc(s.nota)}</textarea></div>
+                      ${s.error ? `<div class="banner banner-error" style="font-size:12px;">${esc(s.error)}</div>` : ""}
+                      <div><button class="btn btn-primary" type="button" id="btn-guardar-umbral" ${s.guardando ? "disabled" : ""}>${s.guardando ? '<span class="spinner"></span>' : "Guardar"}</button></div>
+                    </div>`
+                  : ""
+              }
+              ${
+                historialAbierto
+                  ? `<div style="margin-top:14px; padding-top:14px; border-top:1px solid var(--color-divider);">
+                      ${
+                        s.historialCargando
+                          ? `<div class="skeleton-row" style="height:40px;"></div>`
+                          : s.historial && s.historial.length
+                          ? `<div style="display:flex; flex-direction:column; gap:8px;">
+                              ${s.historial
+                                .map(
+                                  (h) => `<div style="font-size:12px;"><strong>${h.valor}</strong> — ${fmtFecha(h.creado_en)}${h.nota ? ` · ${esc(h.nota)}` : ""}</div>`
+                                )
+                                .join("")}
+                            </div>`
+                          : `<p class="text-muted" style="font-size:12px; margin:0;">Todavía no se editó este umbral: el valor vigente es el por defecto.</p>`
+                      }
+                    </div>`
+                  : ""
+              }
+            </div>`;
+          })
+          .join("")}
+      </div>
+    </div>`;
+  await mountScreen("ajustes", html);
+  bindUmbralesEvents(umbrales);
+}
+
+function bindUmbralesEvents(umbrales) {
+  const s = umbralesState;
+  document.querySelectorAll("[data-editar-umbral]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const clave = btn.getAttribute("data-editar-umbral");
+      if (s.editando === clave) {
+        s.editando = null;
+      } else {
+        const item = umbrales.find((u) => u.clave === clave);
+        s.editando = clave;
+        s.valor = String(item.valor_actual);
+        s.nota = "";
+        s.error = null;
+      }
+      pintarUmbrales(umbrales);
+    });
+  });
+  document.querySelectorAll("[data-historial-umbral]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const clave = btn.getAttribute("data-historial-umbral");
+      if (s.historialAbierto === clave) {
+        s.historialAbierto = null;
+        await pintarUmbrales(umbrales);
+        return;
+      }
+      s.historialAbierto = clave;
+      s.historial = null;
+      s.historialCargando = true;
+      await pintarUmbrales(umbrales);
+      s.historial = await api("GET", `/sistema/umbrales/${clave}/historial`);
+      s.historialCargando = false;
+      await pintarUmbrales(umbrales);
+    });
+  });
+  const btnGuardar = document.getElementById("btn-guardar-umbral");
+  if (btnGuardar) {
+    btnGuardar.addEventListener("click", async () => {
+      const valorInput = document.getElementById("umbral-valor");
+      const notaInput = document.getElementById("umbral-nota");
+      s.valor = valorInput.value;
+      s.nota = notaInput.value;
+      s.guardando = true;
+      s.error = null;
+      await pintarUmbrales(umbrales);
+      try {
+        await api("PATCH", `/sistema/umbrales/${s.editando}`, { valor: parseFloat(s.valor), nota: s.nota || null });
+        umbralesState.editando = null;
+        umbralesState.guardando = false;
+        toast("Umbral actualizado.");
+        await renderUmbrales();
+      } catch (err) {
+        s.guardando = false;
+        s.error = err.message;
+        await pintarUmbrales(umbrales);
+      }
+    });
+  }
+}
 
 async function renderEstadoIA() {
   if (!esAdmin()) {

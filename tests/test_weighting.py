@@ -127,3 +127,36 @@ def test_funcional_no_puede_ajustarse_por_debajo_de_2():
 
     with pytest.raises(ValueError):
         calcular_pesos([], _org(), ajustes={"funcional": {"nivel": 1, "justificacion": "intento inválido"}})
+
+
+def test_umbrales_personalizados_cambian_el_nivel_tecnico():
+    """Con el umbral por defecto (10), 6 sistemas no eleva el factor técnico a
+    nivel 3; bajando el umbral configurado a 5, el mismo relevamiento sí lo eleva."""
+    org = _org(cantidad_sistemas_criticos=6, intercambios_automatizados=True, conviven_sistemas_heredados_y_nube=False)
+    _, detalle_defecto = calcular_pesos([], org)
+    assert detalle_defecto["tecnica"].nivel_final == 2
+
+    from app.core.configuracion import umbrales_por_defecto
+
+    umbrales_custom = umbrales_por_defecto()
+    umbrales_custom["tecnica_sistemas_nivel_alto"] = 5
+    _, detalle_custom = calcular_pesos([], org, umbrales=umbrales_custom)
+    assert detalle_custom["tecnica"].nivel_final == 3
+
+
+def test_umbral_funcional_personalizado():
+    """Con el 50% por defecto, 4 de 10 capacidades con brecha>=2 no alcanza el
+    umbral; subiendo el umbral configurado a 30%, sí lo alcanza."""
+    brechas = (
+        [Brecha(capacidad_id=f"c{i}", estado_actual=1, estado_objetivo=3) for i in range(4)]  # brecha=2 cada una
+        + [Brecha(capacidad_id=f"c{i}", estado_actual=3, estado_objetivo=4) for i in range(4, 10)]  # brecha=1 cada una
+    )
+    _, detalle_defecto = calcular_pesos(brechas, _org())
+    assert detalle_defecto["funcional"].nivel_final == 2
+
+    from app.core.configuracion import umbrales_por_defecto
+
+    umbrales_custom = umbrales_por_defecto()
+    umbrales_custom["funcional_pct_capacidades_brecha"] = 0.3
+    _, detalle_custom = calcular_pesos(brechas, _org(), umbrales=umbrales_custom)
+    assert detalle_custom["funcional"].nivel_final == 3

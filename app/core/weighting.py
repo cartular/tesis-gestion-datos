@@ -27,6 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
+from app.core.configuracion import umbrales_por_defecto
 from app.core.gaps import prioridad_brecha
 from app.core.models import Brecha, FACTORES_ADECUACION, Organizacion
 
@@ -52,26 +53,27 @@ def _resultado(nivel: int, dato: str, regla: str, parcial: bool = False) -> tupl
     return nivel, dato, regla, parcial
 
 
-def _regla_funcional(brechas: list[Brecha]) -> tuple[int, str, str, bool]:
+def _regla_funcional(brechas: list[Brecha], umbrales: dict[str, float]) -> tuple[int, str, str, bool]:
     dato = "Brechas (4.5.3) y prioridades (4.4.5)"
     if not brechas:
         return _resultado(NIVEL_NEUTRO, dato, "No se relevaron brechas para esta evaluación.", parcial=True)
 
+    pct_umbral = umbrales["funcional_pct_capacidades_brecha"]
     hay_prioridad_alta_con_brecha = any(prioridad_brecha(b) == "alta" for b in brechas)
     total = len(brechas)
     con_brecha_2_o_mas = sum(1 for b in brechas if b.valor >= 2)
-    mitad_o_mas = con_brecha_2_o_mas * 2 >= total
+    cumple_umbral_pct = (con_brecha_2_o_mas / total) >= pct_umbral
 
     if hay_prioridad_alta_con_brecha:
         return _resultado(
             3, dato,
             "Al menos una capacidad de prioridad alta presenta una brecha B ≥ 2.",
         )
-    if mitad_o_mas:
+    if cumple_umbral_pct:
         return _resultado(
             3, dato,
             f"El {round(100 * con_brecha_2_o_mas / total)} % de las capacidades evaluadas "
-            "presenta una brecha B ≥ 2 (umbral: 50 % o más).",
+            f"presenta una brecha B ≥ 2 (umbral configurado: {round(pct_umbral * 100)} % o más).",
         )
     return _resultado(
         NIVEL_NEUTRO, dato,
@@ -94,23 +96,28 @@ def _regla_organizacional(org: Organizacion) -> tuple[int, str, str, bool]:
     return _resultado(NIVEL_NEUTRO, dato, "No se cumplieron las condiciones de nivel 3 ni de nivel 1.")
 
 
-def _regla_tecnica(org: Organizacion) -> tuple[int, str, str, bool]:
+def _regla_tecnica(org: Organizacion, umbrales: dict[str, float]) -> tuple[int, str, str, bool]:
     dato = "Entorno tecnológico (4.4.4)"
     sistemas, automatizados = org.cantidad_sistemas_criticos, org.intercambios_automatizados
     if sistemas is None or automatizados is None:
         return _resultado(NIVEL_NEUTRO, dato, "No se relevó la cantidad de sistemas críticos ni el grado de automatización.", parcial=True)
 
+    nivel_bajo = umbrales["tecnica_sistemas_nivel_bajo"]
+    nivel_alto = umbrales["tecnica_sistemas_nivel_alto"]
     heredados_y_nube = bool(org.conviven_sistemas_heredados_y_nube)
-    if sistemas > 10 or not automatizados or heredados_y_nube:
-        if sistemas > 10:
-            motivo = "Más de 10 sistemas almacenan datos críticos."
+    if sistemas > nivel_alto or not automatizados or heredados_y_nube:
+        if sistemas > nivel_alto:
+            motivo = f"Más de {int(nivel_alto)} sistemas almacenan datos críticos."
         elif not automatizados:
             motivo = "Más de la mitad de los intercambios entre sistemas se realiza de forma manual."
         else:
             motivo = "Conviven sistemas heredados con plataformas en la nube."
         return _resultado(3, dato, motivo)
-    if sistemas <= 3 and automatizados:
-        return _resultado(1, dato, "Hasta 3 sistemas almacenan datos críticos y los intercambios entre ellos están automatizados.")
+    if sistemas <= nivel_bajo and automatizados:
+        return _resultado(
+            1, dato,
+            f"Hasta {int(nivel_bajo)} sistemas almacenan datos críticos y los intercambios entre ellos están automatizados.",
+        )
     return _resultado(NIVEL_NEUTRO, dato, "No se cumplieron las condiciones de nivel 3 ni de nivel 1.")
 
 
@@ -150,19 +157,31 @@ def _regla_viabilidad(org: Organizacion) -> tuple[int, str, str, bool]:
 
 
 _REGLAS = {
-    "funcional": lambda brechas, org: _regla_funcional(brechas),
-    "organizacional": lambda brechas, org: _regla_organizacional(org),
-    "tecnica": lambda brechas, org: _regla_tecnica(org),
-    "normativa": lambda brechas, org: _regla_normativa(org),
-    "viabilidad": lambda brechas, org: _regla_viabilidad(org),
+    "funcional": lambda brechas, org, umbrales: _regla_funcional(brechas, umbrales),
+    "organizacional": lambda brechas, org, umbrales: _regla_organizacional(org),
+    "tecnica": lambda brechas, org, umbrales: _regla_tecnica(org, umbrales),
+    "normativa": lambda brechas, org, umbrales: _regla_normativa(org),
+    "viabilidad": lambda brechas, org, umbrales: _regla_viabilidad(org),
 }
 
 
-def niveles_por_regla(brechas: list[Brecha], organizacion: Organizacion) -> dict[str, DetalleFactor]:
-    """Paso 2: aplica la Tabla B.29 a cada factor. No aplica ajustes del consultor ni normaliza."""
+def niveles_por_regla(
+    brechas: list[Brecha],
+    organizacion: Organizacion,
+    umbrales: dict[str, float] | None = None,
+) -> dict[str, DetalleFactor]:
+    """
+    Paso 2: aplica la Tabla B.29 a cada factor. No aplica ajustes del consultor
+    ni normaliza. `umbrales` son los valores vigentes de los parámetros
+    configurables del apartado 4.8.3 / Anexo B.9 (ver app/core/configuracion.py);
+    si no se pasan, se usan los valores por defecto del catálogo (así
+    `calcular_pesos` sigue siendo utilizable sin depender de la base de datos,
+    p. ej. en los tests del núcleo de dominio).
+    """
+    umbrales = umbrales if umbrales is not None else umbrales_por_defecto()
     detalle: dict[str, DetalleFactor] = {}
     for factor in FACTORES_ADECUACION:
-        nivel, dato, regla, parcial = _REGLAS[factor](brechas, organizacion)
+        nivel, dato, regla, parcial = _REGLAS[factor](brechas, organizacion, umbrales)
         detalle[factor] = DetalleFactor(
             factor=factor, nivel_regla=nivel, nivel_final=nivel,
             dato=dato, regla=regla, parcial=parcial, ajustado=False,
@@ -210,11 +229,12 @@ def calcular_pesos(
     brechas: list[Brecha],
     organizacion: Organizacion,
     ajustes: dict[str, dict] | None = None,
+    umbrales: dict[str, float] | None = None,
 ) -> tuple[dict[str, float], dict[str, DetalleFactor]]:
     """Punto de entrada único: aplica los tres pasos del apartado 4.8.1 y devuelve
     (pesos, detalle) donde `detalle` trae, por factor, el nivel de regla, el nivel
     final, el dato y la regla utilizados (para mostrárselo al consultor)."""
-    detalle = niveles_por_regla(brechas, organizacion)
+    detalle = niveles_por_regla(brechas, organizacion, umbrales)
     detalle = aplicar_ajustes(detalle, ajustes)
     detalle = pesos_desde_niveles(detalle)
     pesos = {factor: d.peso for factor, d in detalle.items()}
