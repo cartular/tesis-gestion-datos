@@ -1,0 +1,15 @@
+.git
+__pycache__/
+*.pyc
+.venv/
+.venv311/
+venv/
+.env
+.streamlit/*
+!.streamlit/config.toml
+*.egg-info/
+.pytest_cache/
+*.db
+/uploads/
+tests/
+ui/

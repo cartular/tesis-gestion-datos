@@ -110,6 +110,56 @@ Si no tenés pytest instalado, hay un runner sin dependencias:
 python3 tests/run_tests.py
 ```
 
+## Despliegue en producción (Fly.io)
+
+El repositorio incluye `Dockerfile`, `docker-entrypoint.sh` y `fly.toml` listos
+para desplegar en [Fly.io](https://fly.io): corre la misma app (Starlette +
+SQLite + documentos en disco) casi sin cambios, con un volumen persistente
+para que la base de datos y los documentos adjuntos sobrevivan a cada deploy.
+
+Pasos (una sola vez, desde la raíz del repo; requiere crear una cuenta en
+Fly.io y una tarjeta, aunque una sola máquina chica como esta normalmente
+queda cubierta por el crédito mensual incluido):
+
+```bash
+# 1. Instalar flyctl
+curl -L https://fly.io/install.sh | sh        # macOS / Linux
+# Windows (PowerShell): iwr https://fly.io/install.ps1 -useb | iex
+
+# 2. Iniciar sesión (abre el navegador)
+fly auth login
+
+# 3. Crear la app (el nombre debe ser único en todo Fly.io; si "tesis-gestion-datos"
+#    ya está tomado, cambialo acá Y en fly.toml, campo "app")
+fly apps create tesis-gestion-datos
+
+# 4. Crear el volumen persistente (mismo "source" que fly.toml, misma región que primary_region)
+fly volumes create tesis_data --region gru --size 1
+
+# 5. Configurar el secreto de firma de sesión (obligatorio en producción:
+#    sin esto se usa un valor de desarrollo, inseguro)
+fly secrets set SECRET_KEY="$(openssl rand -hex 32)"
+
+# 6. (Opcional) conectar la IA real en vez del texto de ejemplo
+fly secrets set ANTHROPIC_API_KEY="sk-ant-..."
+
+# 7. Deploy
+fly deploy
+
+# 8. Abrir la URL pública
+fly open
+```
+
+Cada `fly deploy` posterior (por ejemplo, después de un `git push` con
+cambios) solo requiere repetir el paso 7. Las migraciones de Alembic se
+aplican automáticamente en cada arranque del contenedor (ver
+`docker-entrypoint.sh`), así que no hace falta correrlas a mano.
+
+El usuario de demostración (`demo@tesis.local` / `Demo123!`, rol ADMIN) se
+crea solo la primera vez que arranca el servidor. Como la URL va a ser
+pública, conviene cambiarle la contraseña (o crear tu propio usuario admin y
+desactivar el de demo) antes de compartir el enlace ampliamente.
+
 ## Estado del prototipo (primer incremento)
 
 Implementado: motor de recomendación completo (brechas, factores de

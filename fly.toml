@@ -1,0 +1,32 @@
+# Configuración de despliegue en Fly.io.
+#
+# "app" debe ser único en todo Fly.io: si al crear la app con
+# `fly apps create tesis-gestion-datos` te dice que el nombre ya está
+# tomado, cambiá el valor acá (y usá ese mismo nombre al crearla).
+app = "tesis-gestion-datos"
+primary_region = "gru"  # São Paulo: la región de Fly.io más cercana a Argentina
+
+[build]
+
+[env]
+  PORT = "8080"
+  DATABASE_URL = "sqlite:////data/tesis_gestion_datos.db"
+  UPLOADS_DIR = "/data/uploads"
+
+# Volumen persistente: sin esto, la base SQLite y los documentos adjuntos se
+# perderían en cada "fly deploy" (el resto del contenedor sí se reconstruye
+# desde cero en cada deploy). Se crea una sola vez con `fly volumes create`.
+[[mounts]]
+  source = "tesis_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
