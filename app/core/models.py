@@ -309,6 +309,24 @@ class ParametroConfiguracion:
 
 
 @dataclass
+class CorreccionVersionMarco:
+    """
+    Registro de una corrección sobre una versión de marco ya existente
+    (Anexo C.1: "se modifica el registro correspondiente conservando
+    constancia del cambio, del responsable y del valor previo"). No afecta
+    las evaluaciones ya calculadas, que conservan los valores utilizados en
+    su momento (apartado 5.7.4).
+    """
+    version_marco_id: str
+    campo: str
+    valor_anterior: str
+    valor_nuevo: str
+    usuario_id: Optional[str] = None
+    id: str = field(default_factory=_new_id)
+    creado_en: datetime = field(default_factory=datetime.utcnow)
+
+
+@dataclass
 class AuditEvent:
     entidad: str  # "organizacion" | "evaluacion"
     entidad_id: str

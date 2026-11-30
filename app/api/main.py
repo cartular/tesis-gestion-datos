@@ -29,7 +29,7 @@ from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from app.api.serializers import documento_a_dict, evaluacion_a_dict, organizacion_a_dict, usuario_a_dict
+from app.api.serializers import documento_a_dict, evaluacion_a_dict, organizacion_a_dict, usuario_a_dict, version_marco_a_dict
 from app.core.auth import crear_token, hash_password, verificar_password, verificar_token
 from app.core.llm import build_llm_client
 from app.core.models import (
@@ -39,6 +39,7 @@ from app.core.models import (
     Evaluacion,
     ObjetivoMejora,
     Organizacion,
+    PerfilAdopcionMarco,
     PrioridadEstrategica,
     RespuestaRelevamiento,
     RolUsuario,
@@ -53,9 +54,8 @@ from app.core.gaps import calcular_brechas
 from app.core.orchestrator import procesar_evaluacion, validar_evaluacion
 from app.core.weighting import calcular_pesos
 from app.data.capacidades import CAPACIDADES
-from app.data.frameworks import MARCOS
 from app.db.repository import CAMPOS_RELEVAMIENTO_PONDERACION, normalizar_texto, store
-from app.db.seed import seed_organizacion_demo, seed_usuario_demo
+from app.db.seed import seed_catalogo_marcos, seed_organizacion_demo, seed_usuario_demo
 from app.db.storage import eliminar_archivo, guardar_archivo, ruta_de
 from datetime import datetime
 
@@ -222,6 +222,211 @@ async def editar_usuario_endpoint(request: Request):
     actualizado = store.editar_usuario(actualizado)
     store.registrar_auditoria(AuditEvent(entidad="usuario", entidad_id=actualizado.id, accion="editar", usuario_id=admin.id))
     return JSONResponse(usuario_a_dict(actualizado))
+
+
+_NIVELES_ADOPCION = {"alta", "media", "baja"}
+_NIVELES_NORMATIVO = {"alto", "medio", "bajo"}
+_ESTADOS_VERSION_MARCO = {"preparacion", "vigente", "discontinuada"}
+_NIVELES_COBERTURA = {"Alto", "Medio", "Bajo", "No Contemplado"}
+
+
+class PerfilAdopcionIn(BaseModel):
+    complejidad_adopcion: str
+    dependencia_tecnologica: str
+    foco_normativo: str
+    esfuerzo_recursos: str
+    permite_certificacion: bool
+    aplicable_pyme: bool
+
+    @field_validator("complejidad_adopcion", "dependencia_tecnologica")
+    @classmethod
+    def _nivel_adopcion_valido(cls, v):
+        if v not in _NIVELES_ADOPCION:
+            raise ValueError(f"debe ser uno de {sorted(_NIVELES_ADOPCION)}")
+        return v
+
+    @field_validator("foco_normativo", "esfuerzo_recursos")
+    @classmethod
+    def _foco_normativo_valido(cls, v):
+        if v not in _NIVELES_NORMATIVO:
+            raise ValueError(f"debe ser uno de {sorted(_NIVELES_NORMATIVO)}")
+        return v
+
+
+class VersionMarcoIn(BaseModel):
+    """Incorporación de una nueva versión de marco (Anexo C.1, RF-17/RF-18)."""
+    version: str = Field(min_length=1)
+    estado: str
+    perfil: PerfilAdopcionIn
+    fuentes: list[str] = Field(min_length=1)
+    cobertura: dict[str, str]
+
+    @field_validator("estado")
+    @classmethod
+    def _estado_valido(cls, v):
+        if v not in _ESTADOS_VERSION_MARCO:
+            raise ValueError(f"debe ser uno de {sorted(_ESTADOS_VERSION_MARCO)}")
+        return v
+
+    @field_validator("fuentes")
+    @classmethod
+    def _fuentes_no_vacias(cls, v):
+        if any(not f.strip() for f in v):
+            raise ValueError("ninguna fuente puede estar vacía")
+        return v
+
+    @field_validator("cobertura")
+    @classmethod
+    def _cobertura_completa_y_valida(cls, v):
+        ids_catalogo = {c.id for c in CAPACIDADES}
+        if set(v.keys()) != ids_catalogo:
+            raise ValueError("la cobertura debe cubrir exactamente el catálogo de capacidades vigente")
+        if any(nivel not in _NIVELES_COBERTURA for nivel in v.values()):
+            raise ValueError(f"cada nivel de cobertura debe ser uno de {sorted(_NIVELES_COBERTURA)}")
+        return v
+
+
+class VersionMarcoCorreccionIn(BaseModel):
+    """Corrección sobre una versión existente (Anexo C.1): todos los campos opcionales."""
+    version: str | None = None
+    estado: str | None = None
+    complejidad_adopcion: str | None = None
+    dependencia_tecnologica: str | None = None
+    foco_normativo: str | None = None
+    esfuerzo_recursos: str | None = None
+    permite_certificacion: bool | None = None
+    aplicable_pyme: bool | None = None
+    fuentes: list[str] | None = None
+    cobertura: dict[str, str] | None = None
+
+    @field_validator("estado")
+    @classmethod
+    def _estado_valido(cls, v):
+        if v is not None and v not in _ESTADOS_VERSION_MARCO:
+            raise ValueError(f"debe ser uno de {sorted(_ESTADOS_VERSION_MARCO)}")
+        return v
+
+    @field_validator("complejidad_adopcion", "dependencia_tecnologica")
+    @classmethod
+    def _nivel_adopcion_valido(cls, v):
+        if v is not None and v not in _NIVELES_ADOPCION:
+            raise ValueError(f"debe ser uno de {sorted(_NIVELES_ADOPCION)}")
+        return v
+
+    @field_validator("foco_normativo", "esfuerzo_recursos")
+    @classmethod
+    def _foco_normativo_valido(cls, v):
+        if v is not None and v not in _NIVELES_NORMATIVO:
+            raise ValueError(f"debe ser uno de {sorted(_NIVELES_NORMATIVO)}")
+        return v
+
+    @field_validator("fuentes")
+    @classmethod
+    def _fuentes_no_vacias(cls, v):
+        if v is not None and (not v or any(not f.strip() for f in v)):
+            raise ValueError("si se corrigen las fuentes, no pueden quedar vacías (RF-18)")
+        return v
+
+    @field_validator("cobertura")
+    @classmethod
+    def _cobertura_valida(cls, v):
+        if v is None:
+            return v
+        ids_catalogo = {c.id for c in CAPACIDADES}
+        if not set(v.keys()) <= ids_catalogo:
+            raise ValueError("hay capacidades fuera del catálogo vigente")
+        if any(nivel not in _NIVELES_COBERTURA for nivel in v.values()):
+            raise ValueError(f"cada nivel de cobertura debe ser uno de {sorted(_NIVELES_COBERTURA)}")
+        return v
+
+
+async def listar_versiones_marco(request: Request):
+    usuario = await require_admin(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    marco_id = request.path_params["marco_id"]
+    marco = store.obtener_marco(marco_id)
+    if not marco:
+        return JSONResponse({"error": "marco no encontrado"}, status_code=404)
+    items = [
+        version_marco_a_dict(v, store.obtener_cobertura_version(v.id))
+        for v in sorted(marco.versiones, key=lambda v: v.id)
+    ]
+    return JSONResponse(
+        {"marco": {"id": marco.id, "nombre": marco.nombre, "tipo": marco.tipo, "descripcion_breve": marco.descripcion_breve}, "versiones": items}
+    )
+
+
+async def incorporar_version_marco(request: Request):
+    """Incorporación de una nueva versión (Anexo C.1): no altera las versiones
+    anteriores ni las evaluaciones que las usaron."""
+    usuario = await require_admin(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    marco_id = request.path_params["marco_id"]
+    if not store.obtener_marco(marco_id):
+        return JSONResponse({"error": "marco no encontrado"}, status_code=404)
+
+    body, error = await _body(request, VersionMarcoIn)
+    if error:
+        return error
+
+    perfil = PerfilAdopcionMarco(
+        complejidad_adopcion=body.perfil.complejidad_adopcion,
+        dependencia_tecnologica=body.perfil.dependencia_tecnologica,
+        foco_normativo=body.perfil.foco_normativo,
+        esfuerzo_recursos=body.perfil.esfuerzo_recursos,
+        permite_certificacion=body.perfil.permite_certificacion,
+        aplicable_pyme=body.perfil.aplicable_pyme,
+    )
+    nueva = store.crear_version_marco(marco_id, body.version, body.estado, perfil, body.fuentes, body.cobertura, usuario.id)
+    store.registrar_auditoria(
+        AuditEvent(entidad="version_marco", entidad_id=nueva.id, accion="incorporar", usuario_id=usuario.id, detalle=f"marco {marco_id}, versión {body.version}")
+    )
+    return JSONResponse(version_marco_a_dict(nueva, body.cobertura), status_code=201)
+
+
+async def corregir_version_marco_endpoint(request: Request):
+    """Corrección sobre una versión existente (Anexo C.1): no afecta evaluaciones ya calculadas."""
+    usuario = await require_admin(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    version_marco_id = request.path_params["version_marco_id"]
+    if not store.obtener_version_marco(version_marco_id):
+        return JSONResponse({"error": "versión de marco no encontrada"}, status_code=404)
+
+    body, error = await _body(request, VersionMarcoCorreccionIn)
+    if error:
+        return error
+    cambios = {k: v for k, v in body.model_dump().items() if v is not None}
+    if not cambios:
+        return JSONResponse({"error": "no se indicó ningún campo a corregir"}, status_code=422)
+
+    try:
+        corregida = store.corregir_version_marco(version_marco_id, cambios, usuario.id)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+
+    store.registrar_auditoria(
+        AuditEvent(entidad="version_marco", entidad_id=version_marco_id, accion="corregir", usuario_id=usuario.id, detalle=", ".join(cambios.keys()))
+    )
+    return JSONResponse(version_marco_a_dict(corregida, store.obtener_cobertura_version(version_marco_id)))
+
+
+async def historial_version_marco(request: Request):
+    usuario = await require_admin(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    version_marco_id = request.path_params["version_marco_id"]
+    if not store.obtener_version_marco(version_marco_id):
+        return JSONResponse({"error": "versión de marco no encontrada"}, status_code=404)
+    historial = store.historial_correcciones_version(version_marco_id)
+    return JSONResponse(
+        [
+            {"campo": c.campo, "valor_anterior": c.valor_anterior, "valor_nuevo": c.valor_nuevo, "usuario_id": c.usuario_id, "creado_en": c.creado_en.isoformat()}
+            for c in historial
+        ]
+    )
 
 
 class UmbralIn(BaseModel):
@@ -457,8 +662,11 @@ async def listar_marcos(request: Request):
     if isinstance(usuario, JSONResponse):
         return usuario
     items = []
-    for m in MARCOS:
-        v = m.version_vigente()
+    for m in store.obtener_catalogo_marcos():
+        vigentes = [v for v in m.versiones if v.estado == "vigente"]
+        if not vigentes:
+            continue
+        v = vigentes[0]
         items.append(
             {
                 "id": m.id,
@@ -842,7 +1050,10 @@ async def finalizar_evaluacion(request: Request):
         return JSONResponse({"error": "organización no encontrada"}, status_code=404)
 
     # Procesamiento autónomo e ininterrumpido (5.5) — función sin modificar.
-    ev = procesar_evaluacion(ev, org, _llm_client, store.obtener_umbrales_vigentes())
+    ev = procesar_evaluacion(
+        ev, org, _llm_client, store.obtener_umbrales_vigentes(),
+        store.obtener_catalogo_marcos(), store.obtener_matriz_cobertura(),
+    )
     ev.contexto = organizacion_a_dict(org)
     ev.actualizado_por = usuario.id
     ev = store.guardar_resultado_evaluacion(ev)
@@ -907,7 +1118,10 @@ async def ajustar_pesos_evaluacion(request: Request):
     store.guardar_ajustes_pesos(ev.id, ajustes_finales)
     ev = store.obtener_evaluacion(ev.id)
 
-    ev = procesar_evaluacion(ev, org, _llm_client, umbrales_vigentes)
+    ev = procesar_evaluacion(
+        ev, org, _llm_client, umbrales_vigentes,
+        store.obtener_catalogo_marcos(), store.obtener_matriz_cobertura(),
+    )
     ev.actualizado_por = usuario.id
     ev = store.guardar_resultado_evaluacion(ev)
     store.registrar_auditoria(
@@ -997,6 +1211,7 @@ async def healthcheck(request: Request):
 @asynccontextmanager
 async def lifespan(app: Starlette):
     seed_usuario_demo()
+    seed_catalogo_marcos()
     seed_organizacion_demo()
     yield
 
@@ -1009,6 +1224,10 @@ routes = [
     Route("/usuarios", listar_usuarios_endpoint, methods=["GET"]),
     Route("/usuarios", crear_usuario_endpoint, methods=["POST"]),
     Route("/usuarios/{user_id}", editar_usuario_endpoint, methods=["PATCH"]),
+    Route("/marcos/{marco_id}/versiones", listar_versiones_marco, methods=["GET"]),
+    Route("/marcos/{marco_id}/versiones", incorporar_version_marco, methods=["POST"]),
+    Route("/marcos/versiones/{version_marco_id}", corregir_version_marco_endpoint, methods=["PATCH"]),
+    Route("/marcos/versiones/{version_marco_id}/correcciones", historial_version_marco, methods=["GET"]),
     Route("/sistema/ia", estado_componente_ia, methods=["GET"]),
     Route("/sistema/umbrales", listar_umbrales, methods=["GET"]),
     Route("/sistema/umbrales/{clave}", editar_umbral, methods=["PATCH"]),

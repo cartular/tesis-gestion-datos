@@ -194,6 +194,79 @@ class ParametroConfiguracionORM(Base):
     creado_en: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class MarcoORM(Base):
+    """
+    Catálogo de marcos (5.7.2). En este incremento se administran versiones
+    de los seis marcos ya analizados (Cap. IV); agregar marcos nuevos queda
+    fuera de alcance (línea futura, apartado 9.4).
+    """
+    __tablename__ = "marcos"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(255))
+    tipo: Mapped[str] = mapped_column(String(255))
+    descripcion_breve: Mapped[str] = mapped_column(Text)
+
+    versiones: Mapped[list["VersionMarcoORM"]] = relationship(
+        back_populates="marco", cascade="all, delete-orphan", order_by="VersionMarcoORM.creado_en"
+    )
+
+
+class VersionMarcoORM(Base):
+    """
+    Caracterización completa de una versión de marco (5.7.2 / Anexo C.1):
+    perfil de adopción, fuentes y cobertura. Nunca se sobrescribe por una
+    incorporación nueva (eso crea otra fila); una corrección sí modifica la
+    fila, pero deja constancia en CorreccionVersionMarcoORM.
+    """
+    __tablename__ = "versiones_marco"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    marco_id: Mapped[str] = mapped_column(ForeignKey("marcos.id"), index=True)
+    version: Mapped[str] = mapped_column(String(120))
+    estado: Mapped[str] = mapped_column(String(16))  # "preparacion" | "vigente" | "discontinuada"
+    complejidad_adopcion: Mapped[str] = mapped_column(String(16))
+    dependencia_tecnologica: Mapped[str] = mapped_column(String(16))
+    foco_normativo: Mapped[str] = mapped_column(String(16))
+    esfuerzo_recursos: Mapped[str] = mapped_column(String(16))
+    permite_certificacion: Mapped[bool] = mapped_column(Boolean, default=False)
+    aplicable_pyme: Mapped[bool] = mapped_column(Boolean, default=True)
+    fuentes_json: Mapped[str] = mapped_column(Text)  # list[str] (RF-18: toda versión exige sus fuentes)
+    creado_en: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    creado_por: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    marco: Mapped[MarcoORM] = relationship(back_populates="versiones")
+    cobertura: Mapped[list["CoberturaVersionMarcoORM"]] = relationship(
+        back_populates="version_marco", cascade="all, delete-orphan"
+    )
+
+
+class CoberturaVersionMarcoORM(Base):
+    """Cobertura de una versión de marco sobre cada capacidad del catálogo (Tabla 23)."""
+    __tablename__ = "cobertura_version_marco"
+    __table_args__ = (UniqueConstraint("version_marco_id", "capacidad_id", name="uq_cobertura_capacidad"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    version_marco_id: Mapped[str] = mapped_column(ForeignKey("versiones_marco.id"), index=True)
+    capacidad_id: Mapped[str] = mapped_column(String(64))
+    nivel: Mapped[str] = mapped_column(String(16))  # "Alto" | "Medio" | "Bajo" | "No Contemplado"
+
+    version_marco: Mapped[VersionMarcoORM] = relationship(back_populates="cobertura")
+
+
+class CorreccionVersionMarcoORM(Base):
+    """Historial de correcciones sobre una versión de marco (Anexo C.1)."""
+    __tablename__ = "correcciones_version_marco"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    version_marco_id: Mapped[str] = mapped_column(ForeignKey("versiones_marco.id"), index=True)
+    campo: Mapped[str] = mapped_column(String(64))
+    valor_anterior: Mapped[str] = mapped_column(Text)
+    valor_nuevo: Mapped[str] = mapped_column(Text)
+    usuario_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class AuditEventORM(Base):
     __tablename__ = "audit_events"
 

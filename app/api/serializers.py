@@ -58,6 +58,27 @@ def organizacion_a_dict(org: Organizacion, evaluaciones_count: int = 0, ultima_e
     }
 
 
+def version_marco_a_dict(version, cobertura: dict[str, str] | None = None) -> dict:
+    d = {
+        "id": version.id,
+        "marco_id": version.marco_id,
+        "version": version.version,
+        "estado": version.estado,
+        "perfil_adopcion": {
+            "complejidad_adopcion": version.perfil_adopcion.complejidad_adopcion,
+            "dependencia_tecnologica": version.perfil_adopcion.dependencia_tecnologica,
+            "foco_normativo": version.perfil_adopcion.foco_normativo,
+            "esfuerzo_recursos": version.perfil_adopcion.esfuerzo_recursos,
+            "permite_certificacion": version.perfil_adopcion.permite_certificacion,
+            "aplicable_pyme": version.perfil_adopcion.aplicable_pyme,
+        },
+        "fuentes": version.fuentes,
+    }
+    if cobertura is not None:
+        d["cobertura"] = cobertura
+    return d
+
+
 def usuario_a_dict(usuario: Usuario) -> dict:
     return {
         "id": usuario.id,

@@ -37,12 +37,19 @@ def _nivel_desde_promedio(promedio: float) -> NivelValoracion:
     return NivelValoracion.BAJO
 
 
-def valorar_funcional(marco_id: str, brechas_prioritarias: list[Brecha]) -> ValoracionFactor:
+def valorar_funcional(
+    marco_id: str, brechas_prioritarias: list[Brecha], matriz_cobertura: dict | None = None
+) -> ValoracionFactor:
     """
     Promedio de cobertura (Alto=3..No contemplado=0) de las capacidades con
     brecha > 0, ponderado por la magnitud de cada brecha. Puramente
     determinístico (RF-09 / RNF-10).
+
+    `matriz_cobertura` es la base de conocimiento vigente (apartado 5.7.2 /
+    Anexo C.1: {capacidad_id: {marco_id: nivel}}); si no se pasa, se usa la
+    matriz semilla de app/data/frameworks.py.
     """
+    matriz_cobertura = matriz_cobertura if matriz_cobertura is not None else MATRIZ_COBERTURA
     if not brechas_prioritarias:
         return ValoracionFactor(
             factor="funcional",
@@ -55,7 +62,7 @@ def valorar_funcional(marco_id: str, brechas_prioritarias: list[Brecha]) -> Valo
     acumulado = 0.0
     detalle = []
     for b in brechas_prioritarias:
-        cobertura = MATRIZ_COBERTURA.get(b.capacidad_id, {}).get(marco_id, NivelCobertura.NO_CONTEMPLADO)
+        cobertura = matriz_cobertura.get(b.capacidad_id, {}).get(marco_id, NivelCobertura.NO_CONTEMPLADO)
         peso = b.valor
         acumulado += cobertura.valor_numerico * peso
         total_peso += peso
@@ -163,8 +170,9 @@ def valorar_todos_los_factores(
     brechas_prioritarias: list[Brecha],
     organizacion: Organizacion,
     llm_client: LLMClient,
+    matriz_cobertura: dict | None = None,
 ) -> list[ValoracionFactor]:
-    valoraciones = [valorar_funcional(marco_id, brechas_prioritarias)]
+    valoraciones = [valorar_funcional(marco_id, brechas_prioritarias, matriz_cobertura)]
     for factor in ("organizacional", "tecnica", "normativa", "viabilidad"):
         valoraciones.append(
             valorar_factor_contextual(factor, version, marco_nombre, organizacion, llm_client)

@@ -282,6 +282,8 @@ async function route() {
         if (params[0] === "usuarios") await renderUsuarios();
         else if (params[0] === "ia") await renderEstadoIA();
         else if (params[0] === "umbrales") await renderUmbrales();
+        else if (params[0] === "marcos" && params[1]) await renderGestionMarco(params[1]);
+        else if (params[0] === "marcos") await renderAjustesMarcos();
         else await renderAjustes();
         break;
       default:
@@ -1982,7 +1984,13 @@ async function renderAjustes() {
       href: "#/ajustes/usuarios",
       soloAdmin: true,
     },
-    { titulo: "Base de conocimiento de marcos", desc: "Administración de marcos, versiones y matriz de correspondencia." },
+    {
+      titulo: "Base de conocimiento de marcos",
+      desc: "Incorporar nuevas versiones de los marcos y corregir versiones existentes, con historial de cambios (Anexo C.1).",
+      disponible: esAdmin(),
+      href: "#/ajustes/marcos",
+      soloAdmin: true,
+    },
     {
       titulo: "Umbrales de configuración",
       desc: "Parámetros de las reglas de ponderación (Anexo B.9) identificados como convenciones ajustables, versionados.",
@@ -2174,6 +2182,318 @@ function bindUmbralesEvents(umbrales) {
       }
     });
   }
+}
+
+// ---------------------------------------------------------------------------
+// Ajustes: base de conocimiento de marcos (5.7.2 / Anexo C.1)
+// ---------------------------------------------------------------------------
+
+async function renderAjustesMarcos() {
+  if (!esAdmin()) {
+    await mountScreen(
+      "ajustes",
+      `<div style="max-width:640px;"><div class="banner banner-error">Esta sección requiere rol de administrador.</div>
+      <button class="btn btn-ghost" style="margin-top:14px;" data-nav="#/ajustes">← Volver a Ajustes</button></div>`
+    );
+    return;
+  }
+  await mountScreen("ajustes", `<div style="max-width:1000px;"><div class="skeleton-row"></div></div>`);
+  const marcos = await api("GET", "/marcos");
+  const html = `
+    <div style="max-width:1000px;">
+      <button class="btn btn-ghost" style="margin-bottom:14px;" data-nav="#/ajustes">← Volver a Ajustes</button>
+      <h1 style="font-size:40px; margin-bottom:8px;">Base de conocimiento de marcos</h1>
+      <p class="text-muted" style="font-size:15px; margin-bottom:28px;">Administración de versiones de los seis marcos analizados (apartado 4.2). Incorporar una edición nueva no altera las versiones anteriores ni las evaluaciones que ya las usaron (Anexo C.1); ampliar el catálogo con marcos nuevos queda fuera de este alcance (línea futura, apartado 9.4).</p>
+      <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:16px;">
+        ${marcos
+          .map(
+            (m) => `<div class="card row-card elev-sm" style="padding:22px; gap:10px; cursor:pointer;" data-nav="#/ajustes/marcos/${esc(m.id)}">
+            <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px;">
+              <div>
+                <div class="card-kicker">${esc(m.tipo)}</div>
+                <div class="card-title" style="font-size:18px;">${esc(m.nombre)}</div>
+              </div>
+              <span class="tag tag-accent">${esc(m.version_vigente)}</span>
+            </div>
+            <p class="card-body" style="font-size:13px;">${esc(m.descripcion_breve)}</p>
+            <span class="tag tag-outline" style="align-self:flex-start;">Gestionar versiones →</span>
+          </div>`
+          )
+          .join("")}
+      </div>
+    </div>`;
+  await mountScreen("ajustes", html);
+}
+
+const marcoGestionState = {
+  marcoId: null, incorporando: false, editando: null,
+  guardando: false, error: null,
+  historialAbierto: null, historial: null, historialCargando: false,
+};
+
+function resetMarcoGestionState(marcoId) {
+  Object.assign(marcoGestionState, {
+    marcoId, incorporando: false, editando: null, guardando: false, error: null,
+    historialAbierto: null, historial: null, historialCargando: false,
+  });
+}
+
+const NIVELES_ADOPCION = [{ value: "alta", label: "Alta" }, { value: "media", label: "Media" }, { value: "baja", label: "Baja" }];
+const NIVELES_NORMATIVO = [{ value: "alto", label: "Alto" }, { value: "medio", label: "Medio" }, { value: "bajo", label: "Bajo" }];
+const NIVELES_COBERTURA_OPTS = ["Alto", "Medio", "Bajo", "No Contemplado"];
+const ESTADOS_VERSION_MARCO = [
+  { value: "preparacion", label: "En preparación" },
+  { value: "vigente", label: "Vigente" },
+  { value: "discontinuada", label: "Discontinuada" },
+];
+
+function selectCampo(name, options, current) {
+  return `<select class="input" name="${esc(name)}">
+    ${options.map((o) => `<option value="${esc(o.value)}" ${String(o.value) === String(current) ? "selected" : ""}>${esc(o.label)}</option>`).join("")}
+  </select>`;
+}
+
+function renderFormVersion(formId, valores, capacidades, submitLabel) {
+  return `
+    <form id="${formId}" class="card elev-sm" style="padding:24px; gap:16px; margin-top:14px;">
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+        <div class="field"><label>Versión *</label><input class="input" name="version" value="${esc(valores.version || "")}" required></div>
+        <div class="field"><label>Estado</label>${selectCampo("estado", ESTADOS_VERSION_MARCO, valores.estado || "preparacion")}</div>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+        <div class="field"><label>Complejidad de adopción</label>${selectCampo("complejidad_adopcion", NIVELES_ADOPCION, valores.complejidad_adopcion || "media")}</div>
+        <div class="field"><label>Dependencia tecnológica</label>${selectCampo("dependencia_tecnologica", NIVELES_ADOPCION, valores.dependencia_tecnologica || "media")}</div>
+        <div class="field"><label>Foco normativo</label>${selectCampo("foco_normativo", NIVELES_NORMATIVO, valores.foco_normativo || "medio")}</div>
+        <div class="field"><label>Esfuerzo de recursos</label>${selectCampo("esfuerzo_recursos", NIVELES_NORMATIVO, valores.esfuerzo_recursos || "medio")}</div>
+        <div class="field"><label>¿Permite certificación?</label>${selectCampo("permite_certificacion", [{ value: "si", label: "Sí" }, { value: "no", label: "No" }], valores.permite_certificacion ? "si" : "no")}</div>
+        <div class="field"><label>¿Aplicable a PyME?</label>${selectCampo("aplicable_pyme", [{ value: "si", label: "Sí" }, { value: "no", label: "No" }], valores.aplicable_pyme ? "si" : "no")}</div>
+      </div>
+      <div class="field">
+        <label>Fuentes * (una por línea — RF-18: toda versión exige su referencia)</label>
+        <textarea class="input" name="fuentes" style="min-height:70px;" required>${esc((valores.fuentes || []).join("\n"))}</textarea>
+      </div>
+      <div class="field">
+        <label>Cobertura sobre el catálogo de capacidades (Tabla 23)</label>
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          ${capacidades
+            .map((c) => {
+              const nivel = (valores.cobertura || {})[c.id] || "Medio";
+              return `<div style="display:grid; grid-template-columns:1fr 160px; gap:10px; align-items:center;">
+                <span style="font-size:13px;">${esc(c.nombre)}</span>
+                ${selectCampo(`cobertura_${c.id}`, NIVELES_COBERTURA_OPTS.map((n) => ({ value: n, label: n })), nivel)}
+              </div>`;
+            })
+            .join("")}
+        </div>
+      </div>
+      ${marcoGestionState.error ? `<div class="banner banner-error">${esc(marcoGestionState.error)}</div>` : ""}
+      <div style="display:flex; gap:10px; justify-content:flex-end;">
+        <button class="btn btn-ghost" type="button" data-cancelar-form-version>Cancelar</button>
+        <button class="btn btn-primary" type="submit" ${marcoGestionState.guardando ? "disabled" : ""}>${marcoGestionState.guardando ? '<span class="spinner"></span>' : submitLabel}</button>
+      </div>
+    </form>`;
+}
+
+function leerFormVersion(form, capacidades) {
+  const fd = new FormData(form);
+  const cobertura = {};
+  capacidades.forEach((c) => { cobertura[c.id] = fd.get(`cobertura_${c.id}`); });
+  return {
+    version: fd.get("version"),
+    estado: fd.get("estado"),
+    perfil: {
+      complejidad_adopcion: fd.get("complejidad_adopcion"),
+      dependencia_tecnologica: fd.get("dependencia_tecnologica"),
+      foco_normativo: fd.get("foco_normativo"),
+      esfuerzo_recursos: fd.get("esfuerzo_recursos"),
+      permite_certificacion: fd.get("permite_certificacion") === "si",
+      aplicable_pyme: fd.get("aplicable_pyme") === "si",
+    },
+    fuentes: String(fd.get("fuentes") || "").split("\n").map((f) => f.trim()).filter(Boolean),
+    cobertura,
+  };
+}
+
+async function renderGestionMarco(marcoId) {
+  if (!esAdmin()) {
+    await mountScreen(
+      "ajustes",
+      `<div style="max-width:640px;"><div class="banner banner-error">Esta sección requiere rol de administrador.</div>
+      <button class="btn btn-ghost" style="margin-top:14px;" data-nav="#/ajustes">← Volver a Ajustes</button></div>`
+    );
+    return;
+  }
+  if (marcoGestionState.marcoId !== marcoId) resetMarcoGestionState(marcoId);
+  await mountScreen("ajustes", `<div style="max-width:1000px;"><div class="skeleton-row"></div></div>`);
+  const [datos, capacidades] = await Promise.all([api("GET", `/marcos/${marcoId}/versiones`), getCapacidades()]);
+  await pintarGestionMarco(datos, capacidades);
+}
+
+async function pintarGestionMarco(datos, capacidades) {
+  const s = marcoGestionState;
+  const { marco, versiones } = datos;
+  const html = `
+    <div style="max-width:1000px;">
+      <button class="btn btn-ghost" style="margin-bottom:14px;" data-nav="#/ajustes/marcos">← Volver a Base de conocimiento</button>
+      <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:8px;">
+        <div>
+          <h1 style="font-size:36px; margin-bottom:4px;">${esc(marco.nombre)}</h1>
+          <p class="text-muted" style="font-size:14px; margin:0;">${esc(marco.tipo)} — ${esc(marco.descripcion_breve)}</p>
+        </div>
+        <button class="btn btn-primary" type="button" id="btn-incorporar-version" style="min-height:42px; flex:none;">${s.incorporando ? "Cancelar" : "+ Incorporar nueva versión"}</button>
+      </div>
+      ${s.incorporando ? renderFormVersion("form-nueva-version", { estado: "preparacion", complejidad_adopcion: "media", dependencia_tecnologica: "media", foco_normativo: "medio", esfuerzo_recursos: "medio", aplicable_pyme: true, fuentes: [], cobertura: {} }, capacidades, "Incorporar versión") : ""}
+      <div style="display:flex; flex-direction:column; gap:14px; margin-top:22px;">
+        ${versiones
+          .map((v) => {
+            const enEdicion = s.editando === v.id;
+            const historialAbierto = s.historialAbierto === v.id;
+            const claseEstado = v.estado === "vigente" ? "tag-accent-2" : v.estado === "preparacion" ? "tag-outline" : "tag-neutral";
+            return `<div class="card elev-sm" style="padding:22px;">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+                <div style="display:flex; align-items:center; gap:10px;">
+                  <span style="font-family:var(--font-heading); font-size:17px;">${esc(v.version)}</span>
+                  <span class="tag ${claseEstado}">${esc(v.estado)}</span>
+                </div>
+                <div style="display:flex; gap:16px;">
+                  <button class="btn btn-ghost" type="button" data-corregir-version="${esc(v.id)}" style="font-size:12px; padding-inline:0;">${enEdicion ? "Cancelar" : "Corregir"}</button>
+                  <button class="btn btn-ghost" type="button" data-historial-version="${esc(v.id)}" style="font-size:12px; padding-inline:0;">${historialAbierto ? "Ocultar historial" : "Ver historial"}</button>
+                </div>
+              </div>
+              <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:12px; font-size:12.5px;">
+                <div>Complejidad: <strong>${esc(v.perfil_adopcion.complejidad_adopcion)}</strong></div>
+                <div>Dependencia tecnológica: <strong>${esc(v.perfil_adopcion.dependencia_tecnologica)}</strong></div>
+                <div>Foco normativo: <strong>${esc(v.perfil_adopcion.foco_normativo)}</strong></div>
+                <div>Esfuerzo de recursos: <strong>${esc(v.perfil_adopcion.esfuerzo_recursos)}</strong></div>
+                <div>Certificable: <strong>${v.perfil_adopcion.permite_certificacion ? "Sí" : "No"}</strong></div>
+                <div>Aplicable a PyME: <strong>${v.perfil_adopcion.aplicable_pyme ? "Sí" : "No"}</strong></div>
+              </div>
+              <div style="margin-top:10px; font-size:12.5px;">
+                <span class="text-muted">Fuentes:</span>
+                <ul style="margin:4px 0 0 18px; padding:0;">${v.fuentes.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
+              </div>
+              <details style="margin-top:10px;">
+                <summary style="font-size:12.5px; color:var(--color-accent-700); cursor:pointer;">Ver cobertura sobre las capacidades</summary>
+                <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:4px; margin-top:8px; font-size:12px;">
+                  ${capacidades.map((c) => `<div>${esc(c.nombre)}: <strong>${esc((v.cobertura || {})[c.id] || "—")}</strong></div>`).join("")}
+                </div>
+              </details>
+              ${enEdicion ? renderFormVersion(`form-corregir-${v.id}`, { version: v.version, estado: v.estado, ...v.perfil_adopcion, fuentes: v.fuentes, cobertura: v.cobertura }, capacidades, "Guardar corrección") : ""}
+              ${
+                historialAbierto
+                  ? `<div style="margin-top:14px; padding-top:14px; border-top:1px solid var(--color-divider);">
+                      ${
+                        s.historialCargando
+                          ? `<div class="skeleton-row" style="height:40px;"></div>`
+                          : s.historial && s.historial.length
+                          ? `<div style="display:flex; flex-direction:column; gap:6px;">
+                              ${s.historial.map((h) => `<div style="font-size:12px;"><strong>${esc(h.campo)}</strong>: "${esc(h.valor_anterior)}" → "${esc(h.valor_nuevo)}" — ${fmtFecha(h.creado_en)}</div>`).join("")}
+                            </div>`
+                          : `<p class="text-muted" style="font-size:12px; margin:0;">Sin correcciones registradas sobre esta versión.</p>`
+                      }
+                    </div>`
+                  : ""
+              }
+            </div>`;
+          })
+          .join("")}
+      </div>
+    </div>`;
+  await mountScreen("ajustes", html);
+  bindGestionMarcoEvents(datos, capacidades);
+}
+
+function bindGestionMarcoEvents(datos, capacidades) {
+  const s = marcoGestionState;
+  const { marco, versiones } = datos;
+
+  document.getElementById("btn-incorporar-version").addEventListener("click", () => {
+    s.incorporando = !s.incorporando;
+    s.editando = null;
+    s.error = null;
+    pintarGestionMarco(datos, capacidades);
+  });
+
+  const formNueva = document.getElementById("form-nueva-version");
+  if (formNueva) {
+    formNueva.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = leerFormVersion(formNueva, capacidades);
+      s.guardando = true;
+      s.error = null;
+      await pintarGestionMarco(datos, capacidades);
+      try {
+        await api("POST", `/marcos/${marco.id}/versiones`, payload);
+        cache.marcos = null;
+        toast("Versión incorporada.");
+        s.incorporando = false;
+        s.guardando = false;
+        await renderGestionMarco(marco.id);
+      } catch (err) {
+        s.guardando = false;
+        s.error = err.message;
+        await pintarGestionMarco(datos, capacidades);
+      }
+    });
+    const btnCancelar = formNueva.querySelector("[data-cancelar-form-version]");
+    if (btnCancelar) btnCancelar.addEventListener("click", () => { s.incorporando = false; s.error = null; pintarGestionMarco(datos, capacidades); });
+  }
+
+  document.querySelectorAll("[data-corregir-version]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.getAttribute("data-corregir-version");
+      s.editando = s.editando === id ? null : id;
+      s.incorporando = false;
+      s.error = null;
+      pintarGestionMarco(datos, capacidades);
+    });
+  });
+
+  versiones.forEach((v) => {
+    const form = document.getElementById(`form-corregir-${v.id}`);
+    if (!form) return;
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = leerFormVersion(form, capacidades);
+      const cambios = { ...payload, ...payload.perfil };
+      delete cambios.perfil;
+      s.guardando = true;
+      s.error = null;
+      await pintarGestionMarco(datos, capacidades);
+      try {
+        await api("PATCH", `/marcos/versiones/${v.id}`, cambios);
+        cache.marcos = null;
+        toast("Corrección guardada.");
+        s.editando = null;
+        s.guardando = false;
+        await renderGestionMarco(marco.id);
+      } catch (err) {
+        s.guardando = false;
+        s.error = err.message;
+        await pintarGestionMarco(datos, capacidades);
+      }
+    });
+    const btnCancelar = form.querySelector("[data-cancelar-form-version]");
+    if (btnCancelar) btnCancelar.addEventListener("click", () => { s.editando = null; s.error = null; pintarGestionMarco(datos, capacidades); });
+  });
+
+  document.querySelectorAll("[data-historial-version]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.getAttribute("data-historial-version");
+      if (s.historialAbierto === id) {
+        s.historialAbierto = null;
+        await pintarGestionMarco(datos, capacidades);
+        return;
+      }
+      s.historialAbierto = id;
+      s.historial = null;
+      s.historialCargando = true;
+      await pintarGestionMarco(datos, capacidades);
+      s.historial = await api("GET", `/marcos/versiones/${id}/correcciones`);
+      s.historialCargando = false;
+      await pintarGestionMarco(datos, capacidades);
+    });
+  });
 }
 
 async function renderEstadoIA() {

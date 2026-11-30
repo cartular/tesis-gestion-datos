@@ -71,6 +71,12 @@ def seed_usuario_demo() -> None:
     )
 
 
+def seed_catalogo_marcos() -> None:
+    """Siembra la base de conocimiento de marcos (5.7.2) desde los datos
+    semilla de app/data/frameworks.py, una sola vez (idempotente)."""
+    store.sembrar_catalogo_marcos_si_vacio()
+
+
 def seed_organizacion_demo() -> None:
     """
     Carga, una sola vez, el caso de ejecución completa del apartado 6.5.5 —

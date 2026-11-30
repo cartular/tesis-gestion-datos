@@ -633,3 +633,145 @@ def test_estado_componente_ia(client, auth_headers):
     assert body["temperatura"] == 0
     assert body["temperatura_configurable"] is False
     assert body["proveedor"] == "mock"  # sin ANTHROPIC_API_KEY configurada en el entorno de test
+
+
+# --- Base de conocimiento de marcos (5.7.2 / Anexo C.1) ----------------------
+
+def _cobertura_minima(nivel="Medio"):
+    capacidades = [
+        "gobierno_datos", "calidad_datos", "roles_responsabilidades", "seguridad_informacion",
+        "procesos_datos", "arquitectura_datos", "metadatos_maestros", "analitica_bi",
+        "riesgo_cumplimiento", "madurez_mejora",
+    ]
+    return {c: nivel for c in capacidades}
+
+
+def _payload_version_marco(**overrides):
+    payload = {
+        "version": "2027",
+        "estado": "vigente",
+        "perfil": {
+            "complejidad_adopcion": "media",
+            "dependencia_tecnologica": "media",
+            "foco_normativo": "medio",
+            "esfuerzo_recursos": "medio",
+            "permite_certificacion": False,
+            "aplicable_pyme": True,
+        },
+        "fuentes": ["Fuente de prueba 2027."],
+        "cobertura": _cobertura_minima(),
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_listar_marcos_incluye_los_seis_marcos_semilla(client, auth_headers):
+    r = client.get("/marcos", headers=auth_headers)
+    assert r.status_code == 200
+    ids = {m["id"] for m in r.json()}
+    assert ids == {"dama_dmbok", "dcam", "cobit2019", "iso8000", "iso27001", "dmm"}
+
+
+def test_listar_versiones_marco_requiere_admin(client, auth_headers):
+    client.post(
+        "/usuarios",
+        json={"email": "consultor-marcos@tesis.local", "nombre": "Consultor Marcos", "password": "Clave1234!", "rol": "CONSULTANT"},
+        headers=auth_headers,
+    )
+    login = client.post("/auth/login", json={"email": "consultor-marcos@tesis.local", "password": "Clave1234!"})
+    consultor_headers = {"Authorization": f"Bearer {login.json()['token']}"}
+    r = client.get("/marcos/dama_dmbok/versiones", headers=consultor_headers)
+    assert r.status_code == 403
+
+
+def test_listar_versiones_marco(client, auth_headers):
+    r = client.get("/marcos/dama_dmbok/versiones", headers=auth_headers)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["marco"]["id"] == "dama_dmbok"
+    assert len(body["versiones"]) == 1
+    assert body["versiones"][0]["estado"] == "vigente"
+    assert len(body["versiones"][0]["cobertura"]) == 10
+
+
+def test_incorporar_version_marco_no_altera_la_anterior(client, auth_headers):
+    antes = client.get("/marcos/dama_dmbok/versiones", headers=auth_headers).json()
+    version_anterior_id = antes["versiones"][0]["id"]
+
+    r = client.post("/marcos/dama_dmbok/versiones", json=_payload_version_marco(), headers=auth_headers)
+    assert r.status_code == 201
+    nueva_id = r.json()["id"]
+    assert r.json()["version"] == "2027"
+
+    despues = client.get("/marcos/dama_dmbok/versiones", headers=auth_headers).json()
+    assert len(despues["versiones"]) == 2
+    anterior = next(v for v in despues["versiones"] if v["id"] == version_anterior_id)
+    nueva = next(v for v in despues["versiones"] if v["id"] == nueva_id)
+    assert anterior["estado"] == "discontinuada"  # se demueve automáticamente
+    assert nueva["estado"] == "vigente"
+    assert anterior["version"] == "2.ª edición"  # su propia caracterización no cambió
+
+
+def test_incorporar_version_requiere_fuentes(client, auth_headers):
+    r = client.post("/marcos/dama_dmbok/versiones", json=_payload_version_marco(fuentes=[]), headers=auth_headers)
+    assert r.status_code == 422
+
+
+def test_incorporar_version_requiere_cobertura_completa(client, auth_headers):
+    cobertura_incompleta = _cobertura_minima()
+    del cobertura_incompleta["gobierno_datos"]
+    r = client.post("/marcos/dama_dmbok/versiones", json=_payload_version_marco(cobertura=cobertura_incompleta), headers=auth_headers)
+    assert r.status_code == 422
+
+
+def test_incorporar_version_marco_inexistente(client, auth_headers):
+    r = client.post("/marcos/no_existe/versiones", json=_payload_version_marco(), headers=auth_headers)
+    assert r.status_code == 404
+
+
+def test_corregir_version_marco_conserva_historial(client, auth_headers):
+    versiones = client.get("/marcos/dcam/versiones", headers=auth_headers).json()["versiones"]
+    version_id = versiones[0]["id"]
+
+    r = client.patch(f"/marcos/versiones/{version_id}", json={"esfuerzo_recursos": "medio"}, headers=auth_headers)
+    assert r.status_code == 200
+    assert r.json()["perfil_adopcion"]["esfuerzo_recursos"] == "medio"
+
+    hist = client.get(f"/marcos/versiones/{version_id}/correcciones", headers=auth_headers).json()
+    assert hist[0]["campo"] == "esfuerzo_recursos"
+    assert hist[0]["valor_anterior"] == "alto"
+    assert hist[0]["valor_nuevo"] == "medio"
+
+
+def test_corregir_version_no_puede_dejar_fuentes_vacias(client, auth_headers):
+    versiones = client.get("/marcos/dcam/versiones", headers=auth_headers).json()["versiones"]
+    version_id = versiones[0]["id"]
+    r = client.patch(f"/marcos/versiones/{version_id}", json={"fuentes": []}, headers=auth_headers)
+    assert r.status_code == 422
+
+
+def test_corregir_version_marco_inexistente(client, auth_headers):
+    r = client.patch("/marcos/versiones/no_existe", json={"esfuerzo_recursos": "alto"}, headers=auth_headers)
+    assert r.status_code == 404
+
+
+def test_corregir_version_sin_cambios(client, auth_headers):
+    versiones = client.get("/marcos/dmm/versiones", headers=auth_headers).json()["versiones"]
+    version_id = versiones[0]["id"]
+    r = client.patch(f"/marcos/versiones/{version_id}", json={}, headers=auth_headers)
+    assert r.status_code == 422
+
+
+def test_evaluacion_usa_version_corregida_del_marco(client, auth_headers):
+    """Una corrección sobre la versión vigente de un marco se refleja en
+    evaluaciones procesadas después (no en las ya calculadas)."""
+    versiones = client.get("/marcos/iso8000/versiones", headers=auth_headers).json()["versiones"]
+    version_id = versiones[0]["id"]
+    cobertura_nueva = _cobertura_minima("Alto")
+    r = client.patch(f"/marcos/versiones/{version_id}", json={"cobertura": cobertura_nueva}, headers=auth_headers)
+    assert r.status_code == 200
+
+    org = client.post("/organizaciones", json=_payload_organizacion(nombre="Org Marco Corregido"), headers=auth_headers).json()
+    resultado = _completar_y_finalizar(client, auth_headers, org["id"])
+    iso8000 = next(r for r in resultado["resultado"]["ranking"] if r["marco_id"] == "iso8000")
+    assert all(v == "Alto" for v in iso8000["cobertura_capacidades_prioritarias"].values())

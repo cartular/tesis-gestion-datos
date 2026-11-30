@@ -54,24 +54,34 @@ def evaluar_marcos(
     llm_client: LLMClient,
     pesos: dict[str, float],
     marcos: list[Marco] | None = None,
+    matriz_cobertura: dict | None = None,
 ) -> list[ResultadoAdecuacion]:
     """
     `pesos` ya viene determinado por app.core.weighting.calcular_pesos (4.8.1 /
     Anexo B.9): este motor no decide la ponderación, solo la aplica.
+
+    `marcos` y `matriz_cobertura` son la base de conocimiento vigente
+    (apartado 5.7.2 / Anexo C.1); si no se pasan, se usan los datos semilla
+    de app/data/frameworks.py. Un marco sin ninguna versión "vigente" se
+    excluye del ranking (no interrumpe la evaluación de los demás).
     """
     marcos = marcos if marcos is not None else MARCOS
+    matriz_cobertura = matriz_cobertura if matriz_cobertura is not None else MATRIZ_COBERTURA
     brechas_prioritarias = capacidades_requeridas(brechas)
 
     resultados = []
     for marco in marcos:
-        version = marco.version_vigente()
+        vigentes = [v for v in marco.versiones if v.estado == "vigente"]
+        if not vigentes:
+            continue
+        version = vigentes[0]
         valoraciones = valorar_todos_los_factores(
-            version, marco.id, marco.nombre, brechas_prioritarias, organizacion, llm_client
+            version, marco.id, marco.nombre, brechas_prioritarias, organizacion, llm_client, matriz_cobertura
         )
         nivel_adecuacion = calcular_nivel_adecuacion(valoraciones, pesos)
 
         cobertura = {
-            b.capacidad_id: MATRIZ_COBERTURA.get(b.capacidad_id, {}).get(marco.id, NivelCobertura.NO_CONTEMPLADO)
+            b.capacidad_id: matriz_cobertura.get(b.capacidad_id, {}).get(marco.id, NivelCobertura.NO_CONTEMPLADO)
             for b in brechas_prioritarias
         }
 

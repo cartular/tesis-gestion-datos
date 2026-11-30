@@ -35,6 +35,8 @@ def procesar_evaluacion(
     organizacion: Organizacion,
     llm_client: LLMClient | None = None,
     umbrales: dict[str, float] | None = None,
+    marcos=None,
+    matriz_cobertura: dict | None = None,
 ) -> Evaluacion:
     """
     Ejecuta de manera autónoma e ininterrumpida todo el procesamiento
@@ -42,10 +44,12 @@ def procesar_evaluacion(
     (RF-15), lista para la única intervención humana prevista por el diseño.
 
     `umbrales` son los valores vigentes de los parámetros configurables del
-    apartado 4.8.3 / Anexo B.9 (ver app/core/configuracion.py). Quien llama
-    con acceso a la base de datos (app/api/main.py) le pasa
-    `store.obtener_umbrales_vigentes()`; si no se pasan, se usan los valores
-    por defecto del catálogo (p. ej. en los tests del núcleo de dominio).
+    apartado 4.8.3 / Anexo B.9 (ver app/core/configuracion.py). `marcos` y
+    `matriz_cobertura` son la base de conocimiento vigente (apartado 5.7.2 /
+    Anexo C.1). Quien llama con acceso a la base de datos (app/api/main.py)
+    le pasa store.obtener_umbrales_vigentes(), store.obtener_catalogo_marcos()
+    y store.obtener_matriz_cobertura(); si no se pasan, se usan los valores
+    por defecto (p. ej. en los tests del núcleo de dominio).
     """
     llm_client = llm_client or build_llm_client()
     umbrales = umbrales if umbrales is not None else umbrales_por_defecto()
@@ -60,7 +64,7 @@ def procesar_evaluacion(
     # de IA no interviene en este cálculo.
     pesos, detalle = calcular_pesos(brechas, organizacion, evaluacion.ajustes_pesos or None, umbrales)
 
-    ranking = evaluar_marcos(brechas, organizacion, llm_client, pesos)
+    ranking = evaluar_marcos(brechas, organizacion, llm_client, pesos, marcos, matriz_cobertura)
     recomendacion = construir_recomendacion(ranking, llm_client, organizacion, umbrales["umbral_proximidad"])
     roadmap = generar_roadmap(brechas_prioritarias, recomendacion, llm_client)
 

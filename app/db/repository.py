@@ -21,20 +21,26 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.configuracion import umbrales_por_defecto
+from app.core.models import _new_id
 from app.core.models import (
     AuditEvent,
+    CorreccionVersionMarco,
     Documento,
     Evaluacion,
     EstadoEvaluacion,
+    Marco,
+    NivelCobertura,
     ObjetivoMejora,
     Organizacion,
     ParametroConfiguracion,
+    PerfilAdopcionMarco,
     PrioridadEstrategica,
     Recomendacion,
     RespuestaRelevamiento,
     ResultadoConsolidado,
     Roadmap,
     Usuario,
+    VersionMarco,
     derivar_entorno_legacy,
     derivar_tamano_legacy,
 )
@@ -44,14 +50,18 @@ from app.core.models import Brecha, ResultadoAdecuacion, ValoracionFactor, Nivel
 from app.db.engine import SessionLocal
 from app.db.orm import (
     AuditEventORM,
+    CoberturaVersionMarcoORM,
+    CorreccionVersionMarcoORM,
     DocumentoORM,
     EvaluacionORM,
+    MarcoORM,
     ObjetivoORM,
     OrganizacionORM,
     ParametroConfiguracionORM,
     PrioridadORM,
     RespuestaORM,
     UserORM,
+    VersionMarcoORM,
 )
 
 
@@ -226,6 +236,43 @@ def _resultado_a_json(resultado: ResultadoConsolidado | None) -> str | None:
         "explicacion_pesos": resultado.explicacion_pesos,
     }
     return json.dumps(payload, default=_default)
+
+
+def _version_marco_de_orm(row: VersionMarcoORM) -> VersionMarco:
+    perfil = PerfilAdopcionMarco(
+        complejidad_adopcion=row.complejidad_adopcion,
+        dependencia_tecnologica=row.dependencia_tecnologica,
+        foco_normativo=row.foco_normativo,
+        esfuerzo_recursos=row.esfuerzo_recursos,
+        permite_certificacion=row.permite_certificacion,
+        aplicable_pyme=row.aplicable_pyme,
+    )
+    return VersionMarco(
+        id=row.id,
+        marco_id=row.marco_id,
+        version=row.version,
+        estado=row.estado,
+        perfil_adopcion=perfil,
+        fuentes=json.loads(row.fuentes_json) if row.fuentes_json else [],
+    )
+
+
+def _marco_de_orm(row: MarcoORM) -> Marco:
+    return Marco(
+        id=row.id,
+        nombre=row.nombre,
+        tipo=row.tipo,
+        descripcion_breve=row.descripcion_breve,
+        versiones=[_version_marco_de_orm(v) for v in sorted(row.versiones, key=lambda v: v.creado_en)],
+    )
+
+
+def _correccion_de_orm(row: CorreccionVersionMarcoORM) -> CorreccionVersionMarco:
+    return CorreccionVersionMarco(
+        id=row.id, version_marco_id=row.version_marco_id, campo=row.campo,
+        valor_anterior=row.valor_anterior, valor_nuevo=row.valor_nuevo,
+        usuario_id=row.usuario_id, creado_en=row.creado_en,
+    )
 
 
 def _parametro_de_orm(row: ParametroConfiguracionORM) -> ParametroConfiguracion:
@@ -755,6 +802,207 @@ class SQLStore:
                 .all()
             )
             return [_parametro_de_orm(r) for r in filas]
+
+    # --- Base de conocimiento de marcos (5.7.2 / 6.4 / Anexo C.1) -------------
+    def sembrar_catalogo_marcos_si_vacio(self) -> None:
+        """Siembra la base de conocimiento, una sola vez, a partir de los datos
+        semilla de app/data/frameworks.py (los seis marcos del apartado 4.2)."""
+        from app.data.frameworks import MARCOS as _MARCOS_SEMILLA
+        from app.data.frameworks import MATRIZ_COBERTURA as _COBERTURA_SEMILLA
+
+        with self._session() as s:
+            if s.execute(select(MarcoORM.id).limit(1)).first() is not None:
+                return
+            for marco in _MARCOS_SEMILLA:
+                fila_marco = MarcoORM(id=marco.id, nombre=marco.nombre, tipo=marco.tipo, descripcion_breve=marco.descripcion_breve)
+                for version in marco.versiones:
+                    fila_version = VersionMarcoORM(
+                        id=version.id, marco_id=marco.id, version=version.version, estado=version.estado,
+                        complejidad_adopcion=version.perfil_adopcion.complejidad_adopcion,
+                        dependencia_tecnologica=version.perfil_adopcion.dependencia_tecnologica,
+                        foco_normativo=version.perfil_adopcion.foco_normativo,
+                        esfuerzo_recursos=version.perfil_adopcion.esfuerzo_recursos,
+                        permite_certificacion=version.perfil_adopcion.permite_certificacion,
+                        aplicable_pyme=version.perfil_adopcion.aplicable_pyme,
+                        fuentes_json=json.dumps(version.fuentes),
+                    )
+                    for capacidad_id, nivel in _COBERTURA_SEMILLA.items():
+                        if marco.id in nivel:
+                            fila_version.cobertura.append(
+                                CoberturaVersionMarcoORM(id=_new_id(), capacidad_id=capacidad_id, nivel=nivel[marco.id].value)
+                            )
+                    fila_marco.versiones.append(fila_version)
+                s.add(fila_marco)
+            s.commit()
+
+    def obtener_catalogo_marcos(self) -> list[Marco]:
+        with self._session() as s:
+            filas = s.execute(select(MarcoORM).options(joinedload(MarcoORM.versiones).joinedload(VersionMarcoORM.cobertura))).unique().scalars().all()
+            return [_marco_de_orm(r) for r in filas]
+
+    def obtener_marco(self, marco_id: str) -> Marco | None:
+        with self._session() as s:
+            row = s.get(
+                MarcoORM, marco_id,
+                options=[joinedload(MarcoORM.versiones).joinedload(VersionMarcoORM.cobertura)],
+            )
+            return _marco_de_orm(row) if row else None
+
+    def obtener_matriz_cobertura(self) -> dict[str, dict[str, NivelCobertura]]:
+        """{capacidad_id: {marco_id: nivel}}, tomando la cobertura de la versión
+        vigente de cada marco (si un marco no tiene versión vigente, no aporta)."""
+        matriz: dict[str, dict[str, NivelCobertura]] = {}
+        with self._session() as s:
+            marcos = s.execute(
+                select(MarcoORM).options(joinedload(MarcoORM.versiones).joinedload(VersionMarcoORM.cobertura))
+            ).unique().scalars().all()
+            for marco in marcos:
+                vigentes = [v for v in marco.versiones if v.estado == "vigente"]
+                if not vigentes:
+                    continue
+                for fila in vigentes[0].cobertura:
+                    matriz.setdefault(fila.capacidad_id, {})[marco.id] = NivelCobertura(fila.nivel)
+        return matriz
+
+    def crear_version_marco(
+        self, marco_id: str, version: str, estado: str, perfil: PerfilAdopcionMarco,
+        fuentes: list[str], cobertura: dict[str, str], usuario_id: str | None,
+    ) -> VersionMarco:
+        """Incorporación de una nueva versión (Anexo C.1): no altera las versiones
+        anteriores ni las evaluaciones que las usaron. Si queda "vigente", la
+        versión previamente vigente del mismo marco pasa a "discontinuada"."""
+        nueva = VersionMarco(
+            marco_id=marco_id, version=version, estado=estado, perfil_adopcion=perfil, fuentes=fuentes,
+        )
+        with self._session() as s:
+            fila = VersionMarcoORM(
+                id=nueva.id, marco_id=marco_id, version=version, estado=estado,
+                complejidad_adopcion=perfil.complejidad_adopcion, dependencia_tecnologica=perfil.dependencia_tecnologica,
+                foco_normativo=perfil.foco_normativo, esfuerzo_recursos=perfil.esfuerzo_recursos,
+                permite_certificacion=perfil.permite_certificacion, aplicable_pyme=perfil.aplicable_pyme,
+                fuentes_json=json.dumps(fuentes), creado_por=usuario_id,
+            )
+            fila.cobertura = [
+                CoberturaVersionMarcoORM(id=_new_id(), capacidad_id=cap_id, nivel=nivel)
+                for cap_id, nivel in cobertura.items()
+            ]
+            s.add(fila)
+            s.commit()
+
+            if estado == "vigente":
+                self._demover_vigente_hermanas(s, marco_id, excluir_version_id=nueva.id, usuario_id=usuario_id)
+            return nueva
+
+    def _demover_vigente_hermanas(self, s: Session, marco_id: str, excluir_version_id: str, usuario_id: str | None) -> None:
+        hermanas = s.execute(
+            select(VersionMarcoORM).where(
+                VersionMarcoORM.marco_id == marco_id,
+                VersionMarcoORM.estado == "vigente",
+                VersionMarcoORM.id != excluir_version_id,
+            )
+        ).scalars().all()
+        for hermana in hermanas:
+            s.add(
+                CorreccionVersionMarcoORM(
+                    id=_new_id(), version_marco_id=hermana.id, campo="estado",
+                    valor_anterior="vigente", valor_nuevo="discontinuada", usuario_id=usuario_id,
+                )
+            )
+            hermana.estado = "discontinuada"
+        if hermanas:
+            s.commit()
+
+    def obtener_version_marco(self, version_marco_id: str) -> VersionMarco | None:
+        with self._session() as s:
+            row = s.get(VersionMarcoORM, version_marco_id, options=[joinedload(VersionMarcoORM.cobertura)])
+            return _version_marco_de_orm(row) if row else None
+
+    def obtener_cobertura_version(self, version_marco_id: str) -> dict[str, str]:
+        with self._session() as s:
+            row = s.get(VersionMarcoORM, version_marco_id, options=[joinedload(VersionMarcoORM.cobertura)])
+            if row is None:
+                return {}
+            return {c.capacidad_id: c.nivel for c in row.cobertura}
+
+    def corregir_version_marco(self, version_marco_id: str, cambios: dict, usuario_id: str | None) -> VersionMarco:
+        """
+        Corrección sobre una versión existente (Anexo C.1): modifica el registro
+        conservando, por cada campo efectivamente cambiado, el valor anterior,
+        el nuevo y el responsable (CorreccionVersionMarcoORM). No afecta las
+        evaluaciones ya calculadas.
+        """
+        campos_simples = (
+            "version", "estado", "complejidad_adopcion", "dependencia_tecnologica",
+            "foco_normativo", "esfuerzo_recursos", "permite_certificacion", "aplicable_pyme",
+        )
+        with self._session() as s:
+            fila = s.get(VersionMarcoORM, version_marco_id, options=[joinedload(VersionMarcoORM.cobertura)])
+            if fila is None:
+                raise ValueError(f"versión de marco {version_marco_id} no encontrada")
+
+            for campo in campos_simples:
+                if campo not in cambios:
+                    continue
+                anterior = getattr(fila, campo)
+                nuevo = cambios[campo]
+                if anterior != nuevo:
+                    s.add(
+                        CorreccionVersionMarcoORM(
+                            id=_new_id(), version_marco_id=version_marco_id, campo=campo,
+                            valor_anterior=str(anterior), valor_nuevo=str(nuevo), usuario_id=usuario_id,
+                        )
+                    )
+                    setattr(fila, campo, nuevo)
+
+            if "fuentes" in cambios:
+                anterior = fila.fuentes_json
+                nuevo = json.dumps(cambios["fuentes"])
+                if anterior != nuevo:
+                    s.add(
+                        CorreccionVersionMarcoORM(
+                            id=_new_id(), version_marco_id=version_marco_id, campo="fuentes",
+                            valor_anterior=anterior, valor_nuevo=nuevo, usuario_id=usuario_id,
+                        )
+                    )
+                    fila.fuentes_json = nuevo
+
+            if "cobertura" in cambios:
+                cobertura_actual = {c.capacidad_id: c for c in fila.cobertura}
+                for capacidad_id, nivel in cambios["cobertura"].items():
+                    existente = cobertura_actual.get(capacidad_id)
+                    anterior = existente.nivel if existente else None
+                    if anterior != nivel:
+                        s.add(
+                            CorreccionVersionMarcoORM(
+                                id=_new_id(), version_marco_id=version_marco_id, campo=f"cobertura.{capacidad_id}",
+                                valor_anterior=anterior or "", valor_nuevo=nivel, usuario_id=usuario_id,
+                            )
+                        )
+                        if existente:
+                            existente.nivel = nivel
+                        else:
+                            fila.cobertura.append(CoberturaVersionMarcoORM(id=_new_id(), capacidad_id=capacidad_id, nivel=nivel))
+
+            nuevo_estado = cambios.get("estado")
+            s.commit()
+            if nuevo_estado == "vigente":
+                self._demover_vigente_hermanas(s, fila.marco_id, excluir_version_id=version_marco_id, usuario_id=usuario_id)
+
+            s.refresh(fila)
+            return _version_marco_de_orm(fila)
+
+    def historial_correcciones_version(self, version_marco_id: str) -> list[CorreccionVersionMarco]:
+        with self._session() as s:
+            filas = (
+                s.execute(
+                    select(CorreccionVersionMarcoORM)
+                    .where(CorreccionVersionMarcoORM.version_marco_id == version_marco_id)
+                    .order_by(CorreccionVersionMarcoORM.creado_en.desc())
+                )
+                .scalars()
+                .all()
+            )
+            return [_correccion_de_orm(r) for r in filas]
 
 
 store = SQLStore()
