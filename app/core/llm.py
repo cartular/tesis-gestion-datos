@@ -229,7 +229,7 @@ class AnthropicLLMClient(LLMClient):
     def _llamar(self, prompt: str) -> str:
         respuesta = self._client.messages.create(
             model=self._model,
-            max_tokens=600,
+            max_tokens=1024,
             messages=[{"role": "user", "content": prompt}],
         )
         return "".join(block.text for block in respuesta.content if getattr(block, "text", None))

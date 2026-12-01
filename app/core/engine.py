@@ -130,8 +130,8 @@ def construir_recomendacion(
         prompt = (
             f"Los marcos {top[0].marco_nombre} (NA={top[0].nivel_adecuacion}) y "
             f"{top[1].marco_nombre} (NA={top[1].nivel_adecuacion}) obtuvieron niveles de "
-            "adecuación próximos entre sí. Redactá en español, en un párrafo, la "
-            "justificación de una recomendación combinada, explicando qué necesidad "
+            "adecuación próximos entre sí. Redactá en español, en 3 a 5 oraciones breves, "
+            "la justificación de una recomendación combinada, explicando qué necesidad "
             "atiende cada marco y el aporte esperado de su aplicación conjunta."
         )
     else:
@@ -140,9 +140,9 @@ def construir_recomendacion(
         prompt = (
             f"El marco {top.marco_nombre} obtuvo el mayor nivel de adecuación "
             f"(NA={top.nivel_adecuacion}) frente al resto de las alternativas evaluadas. "
-            "Redactá en español, en un párrafo, la justificación de recomendarlo de "
-            "forma individual, mencionando sus principales fortalezas frente al "
-            "contexto de la organización."
+            "Redactá en español, en 3 a 5 oraciones breves, la justificación de "
+            "recomendarlo de forma individual, mencionando sus principales fortalezas "
+            "frente al contexto de la organización."
         )
 
     justificacion = llm_client.generar_texto(prompt, {"organizacion": organizacion.nombre})
