@@ -5,6 +5,8 @@ __pycache__/
 .venv311/
 venv/
 .env
+node_modules/
+.next/
 .streamlit/*
 !.streamlit/config.toml
 *.egg-info/
