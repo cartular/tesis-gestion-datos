@@ -514,7 +514,7 @@ async def estado_componente_ia(request: Request):
         {
             "proveedor": "anthropic" if conectado else "mock",
             "proveedor_label": "Anthropic (Claude)" if conectado else "Rúbrica determinística (sin conexión)",
-            "modelo": "claude-sonnet-4-5-20250929" if conectado else None,
+            "modelo": "claude-sonnet-5-5" if conectado else None,
             "temperatura": 0,
             "temperatura_configurable": False,
         }

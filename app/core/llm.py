@@ -201,7 +201,7 @@ class AnthropicLLMClient(LLMClient):
     natural que acompaña a cada valoración, no para decidir el nivel.
     """
 
-    def __init__(self, api_key: str | None = None, model: str = "claude-sonnet-4-5-20250929"):
+    def __init__(self, api_key: str | None = None, model: str = "claude-sonnet-5-5"):
         import anthropic
 
         self._client = anthropic.Anthropic(api_key=api_key or os.environ.get("ANTHROPIC_API_KEY"))
