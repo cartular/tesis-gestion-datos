@@ -1704,12 +1704,16 @@ function renderPonderacionPanel(ev, pesos, detalle) {
           const d = (detalle && detalle[factor]) || {};
           const enEdicion = s.factor === factor;
           return `<div style="border-radius:18px; background:var(--color-bg); padding:14px 16px;">
-            <div style="display:flex; align-items:center; gap:10px;">
-              <span style="width:110px; font-size:12px;">${esc(FACTOR_LABELS[factor] || factor)}</span>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+              <span style="font-size:13px; font-family:var(--font-heading); font-weight:600;">${esc(FACTOR_LABELS[factor] || factor)}</span>
+              <div style="display:flex; align-items:center; gap:8px; flex:none;">
+                <span class="tag ${d.ajustado ? "tag-accent-2" : "tag-neutral"}" style="min-width:58px; justify-content:center;">Nivel ${d.nivel_final != null ? d.nivel_final : "—"}</span>
+                ${puedeAjustar ? `<button class="btn btn-ghost" type="button" data-ajustar-factor="${esc(factor)}" style="font-size:12px;">${enEdicion ? "Cancelar" : "Ajustar nivel"}</button>` : ""}
+              </div>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px; margin-top:8px;">
               <div style="flex:1; height:8px; border-radius:999px; background:var(--color-neutral-200); overflow:hidden;"><div style="height:100%; width:${peso * 100}%; background:var(--color-accent);"></div></div>
-              <span style="width:44px; text-align:right; font-size:12px; font-family:var(--font-heading);">${Math.round(peso * 100)}%</span>
-              <span class="tag ${d.ajustado ? "tag-accent-2" : "tag-neutral"}" style="min-width:58px; justify-content:center;">Nivel ${d.nivel_final != null ? d.nivel_final : "—"}</span>
-              ${puedeAjustar ? `<button class="btn btn-ghost" type="button" data-ajustar-factor="${esc(factor)}" style="font-size:12px;">${enEdicion ? "Cancelar" : "Ajustar nivel"}</button>` : ""}
+              <span style="width:40px; text-align:right; flex:none; font-size:12px; font-family:var(--font-heading);">${Math.round(peso * 100)}%</span>
             </div>
             <p class="text-muted" style="font-size:11.5px; margin:8px 0 0;">${esc(d.dato || "")}: ${esc(d.regla || "")}${d.parcial ? " (sustento parcial: dato no relevado)" : ""}</p>
             ${d.ajustado ? `<p style="font-size:11.5px; margin:6px 0 0; color:var(--color-accent-700);">Ajustado por el consultor desde el nivel de regla (${d.nivel_regla}). Justificación: ${esc(d.justificacion_consultor || "")}</p>` : ""}
@@ -1895,7 +1899,7 @@ async function renderResultado(evId) {
             (fases[a.fase] = fases[a.fase] || []).push(a);
           });
           const numFases = Object.keys(fases).sort((a, b) => a - b);
-          return `<div style="display:grid; grid-template-columns:repeat(${Math.max(numFases.length, 1)}, 1fr); gap:20px;">
+          return `<div style="display:grid; grid-template-columns:repeat(${Math.max(numFases.length, 1)}, 1fr); gap:20px; align-items:start;">
             ${numFases
               .map((fase) => {
                 const meta = FASE_META[fase] || { titulo: `Fase ${fase}`, plazo: "" };
