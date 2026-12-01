@@ -160,7 +160,6 @@ PRIORIDADES_ESTRATEGICAS_CATALOGO = [
     "definir roles y responsabilidades",
     "gestionar datos maestros",
     "modernizar la arquitectura de datos",
-    "otra",
 ]
 
 

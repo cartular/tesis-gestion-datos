@@ -583,10 +583,7 @@ class OrganizacionIn(BaseModel):
     @classmethod
     def _prioridades_validas(cls, v):
         if len(v) > 5:
-            raise ValueError("no se pueden seleccionar más de 5 prioridades estratégicas")
-        for p in v:
-            if p.texto == "otra" and not (p.descripcion and p.descripcion.strip()):
-                raise ValueError("la prioridad 'otra' requiere una descripción")
+            raise ValueError("no se pueden agregar más de 5 prioridades estratégicas")
         return v
 
 

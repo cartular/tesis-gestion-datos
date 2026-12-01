@@ -141,7 +141,6 @@ const PRIORIDADES_CATALOGO = [
   "definir roles y responsabilidades",
   "gestionar datos maestros",
   "modernizar la arquitectura de datos",
-  "otra",
 ];
 
 // ---------------------------------------------------------------------------
@@ -827,23 +826,42 @@ function renderDuplicadosWarning() {
 function renderRegistrarPaso2() {
   const s = registrarState;
   const seleccionadas = new Set(s.prioridades.map((p) => p.texto));
-  const otraSel = s.prioridades.find((p) => p.texto === "otra");
   return `
     <div class="card elev-sm" style="padding:32px; gap:22px;">
       <div>
         <h4 style="margin-bottom:4px;">Prioridades estratégicas declaradas</h4>
-        <p class="text-muted" style="font-size:13px; margin:0;">Seleccioná hasta 5. El orden de selección define su prioridad relativa.</p>
+        <p class="text-muted" style="font-size:13px; margin:0;">Elegí del catálogo o agregá las tuyas propias, hasta 5 en total. El orden en que se agregan define su prioridad relativa.</p>
       </div>
       <div style="display:flex; flex-wrap:wrap; gap:10px;" id="prioridades-grid">
         ${PRIORIDADES_CATALOGO.map(
           (p) => `<span class="check${seleccionadas.has(p) ? " is-checked" : ""}" data-prioridad="${esc(p)}">${esc(p)}</span>`
         ).join("")}
       </div>
-      ${
-        seleccionadas.has("otra")
-          ? `<div class="field"><label>Detalle de "otra" prioridad *</label><input class="input" id="prioridad-otra-desc" value="${esc((otraSel && otraSel.descripcion) || "")}" placeholder="Describir brevemente"></div>`
-          : ""
-      }
+      <div class="field">
+        <label>Agregar una prioridad propia</label>
+        <div style="display:flex; gap:10px;">
+          <input class="input" id="prioridad-personalizada" placeholder="Escribí una prioridad estratégica que no esté en el catálogo">
+          <button class="btn btn-secondary" type="button" id="btn-agregar-prioridad" style="flex:none;">${icon("plus", 16)}Agregar</button>
+        </div>
+      </div>
+      <div>
+        <label style="display:block; font-size:12px; margin-bottom:8px; color:color-mix(in srgb, var(--color-text) 70%, transparent);">Prioridades agregadas (en orden)</label>
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          ${
+            s.prioridades.length
+              ? s.prioridades
+                  .map(
+                    (p, i) => `<div style="display:flex; align-items:center; gap:12px; padding:9px 16px; border-radius:999px; background:var(--color-bg);">
+                <span class="tag tag-accent" style="flex:none;">${i + 1}</span>
+                <span style="flex:1; font-size:13px;">${esc(p.texto)}</span>
+                <button class="btn btn-icon btn-ghost" type="button" data-quitar-prioridad="${i}" title="Quitar">✕</button>
+              </div>`
+                  )
+                  .join("")
+              : `<p class="text-muted" style="font-size:12px; margin:0;">Todavía no agregaste ninguna prioridad.</p>`
+          }
+        </div>
+      </div>
       ${s.error ? `<div class="banner banner-error">${esc(s.error)}</div>` : ""}
       <div style="display:flex; justify-content:space-between; align-items:center; padding-top:8px;">
         <button class="btn btn-ghost" type="button" id="btn-paso-atras">Atrás</button>
@@ -1087,19 +1105,51 @@ function bindRegistrarEvents() {
   }
 
   if (s.paso === 2) {
+    const agregarPrioridad = (texto) => {
+      const limpio = texto.trim();
+      if (!limpio) return;
+      if (s.prioridades.some((p) => p.texto.toLowerCase() === limpio.toLowerCase())) {
+        toast("Esa prioridad ya está agregada.", true);
+        return;
+      }
+      if (s.prioridades.length >= 5) {
+        toast("Ya agregaste el máximo de 5 prioridades.", true);
+        return;
+      }
+      s.prioridades.push({ texto: limpio, orden: s.prioridades.length + 1, descripcion: null, horizonte: null });
+      s.prioridades.forEach((p, i) => (p.orden = i + 1));
+      paintRegistrar();
+    };
+
     document.querySelectorAll("[data-prioridad]").forEach((chip) => {
       chip.addEventListener("click", () => {
         const texto = chip.getAttribute("data-prioridad");
         const idx = s.prioridades.findIndex((p) => p.texto === texto);
         if (idx >= 0) {
           s.prioridades.splice(idx, 1);
+          s.prioridades.forEach((p, i) => (p.orden = i + 1));
+          paintRegistrar();
         } else {
-          if (s.prioridades.length >= 5) {
-            toast("Ya seleccionaste el máximo de 5 prioridades.", true);
-            return;
-          }
-          s.prioridades.push({ texto, orden: s.prioridades.length + 1, descripcion: null, horizonte: null });
+          agregarPrioridad(texto);
         }
+      });
+    });
+
+    const btnAgregar = document.getElementById("btn-agregar-prioridad");
+    const inputPersonalizada = document.getElementById("prioridad-personalizada");
+    if (btnAgregar && inputPersonalizada) {
+      btnAgregar.addEventListener("click", () => agregarPrioridad(inputPersonalizada.value));
+      inputPersonalizada.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          agregarPrioridad(inputPersonalizada.value);
+        }
+      });
+    }
+
+    document.querySelectorAll("[data-quitar-prioridad]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        s.prioridades.splice(parseInt(btn.getAttribute("data-quitar-prioridad"), 10), 1);
         s.prioridades.forEach((p, i) => (p.orden = i + 1));
         paintRegistrar();
       });
@@ -1153,16 +1203,6 @@ function bindRegistrarEvents() {
       return;
     }
     if (s.paso === 2) {
-      const otraInput = document.getElementById("prioridad-otra-desc");
-      if (otraInput) {
-        const p = s.prioridades.find((p) => p.texto === "otra");
-        if (p) p.descripcion = otraInput.value;
-        if (p && !p.descripcion.trim()) {
-          s.error = "La prioridad 'otra' requiere una descripción.";
-          await paintRegistrar();
-          return;
-        }
-      }
       s.error = null;
       s.paso = 3;
       await paintRegistrar();
