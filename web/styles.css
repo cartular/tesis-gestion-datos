@@ -140,7 +140,7 @@ textarea.input { min-height: 90px; resize: vertical; font-family: inherit; }
 .radio:hover .dot { border-color: var(--color-accent); }
 .radio input:checked + .dot { border-color: var(--color-accent); background: var(--color-accent); box-shadow: inset 0 0 0 4px var(--color-bg); }
 .seg { display: inline-flex; overflow: hidden; border: 1px solid var(--color-divider); border-radius: var(--radius-md); }
-.seg-opt { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; font-size: 13px; cursor: pointer; }
+.seg-opt { display: inline-flex; flex: 1; align-items: center; justify-content: center; text-align: center; gap: 6px; padding: 7px 12px; font-size: 13px; cursor: pointer; }
 .seg-opt + .seg-opt { border-left: 1px solid var(--color-divider); }
 .seg-opt.is-checked { background: var(--color-accent); color: #fff; }
 .seg-opt:not(.is-checked):hover { background: color-mix(in srgb, var(--color-text) 7%, transparent); }
@@ -150,6 +150,16 @@ textarea.input { min-height: 90px; resize: vertical; font-family: inherit; }
   padding: 8px 14px; border-radius: 999px; border: 1px solid var(--color-divider);
 }
 .check.is-checked { background: var(--color-accent-100); border-color: var(--color-accent); color: var(--color-accent-800); }
+summary {
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  padding: 6px 14px; border-radius: 999px; border: 1px solid var(--color-accent);
+  color: var(--color-accent-800); background: var(--color-accent-100);
+  width: fit-content; list-style: none;
+}
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "▾"; font-size: 10px; transition: transform .15s ease; }
+summary:hover { background: var(--color-accent); color: #fff; }
+details[open] > summary::after { transform: rotate(180deg); }
 
 /* — tarjetas — */
 .card { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-surface); }
