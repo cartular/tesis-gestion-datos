@@ -630,7 +630,7 @@ def test_estado_componente_ia(client, auth_headers):
     r = client.get("/sistema/ia", headers=auth_headers)
     assert r.status_code == 200
     body = r.json()
-    assert body["temperatura"] == 0
+    assert body["temperatura"] is None
     assert body["temperatura_configurable"] is False
     assert body["proveedor"] == "mock"  # sin ANTHROPIC_API_KEY configurada en el entorno de test
 

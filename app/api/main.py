@@ -502,9 +502,8 @@ async def estado_componente_ia(request: Request):
     """
     Estado del componente de inteligencia artificial (apartado 5.9 / 6.3.5):
     de solo lectura. El proveedor puede cambiarse (ver app/core/llm.py,
-    build_llm_client), pero la temperatura permanece fija en 0 por diseño
-    — es un resguardo explícito para la reproducibilidad (RNF-10), no un
-    parámetro de configuración — por eso no se expone como editable acá.
+    build_llm_client); este modelo no admite fijar la temperatura como
+    parámetro, por eso no se expone como editable acá.
     """
     usuario = await require_admin(request)
     if isinstance(usuario, JSONResponse):
@@ -515,7 +514,7 @@ async def estado_componente_ia(request: Request):
             "proveedor": "anthropic" if conectado else "mock",
             "proveedor_label": "Anthropic (Claude)" if conectado else "Rúbrica determinística (sin conexión)",
             "modelo": "claude-sonnet-5-5" if conectado else None,
-            "temperatura": 0,
+            "temperatura": None,
             "temperatura_configurable": False,
         }
     )

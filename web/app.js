@@ -2047,7 +2047,7 @@ async function renderAjustes() {
     },
     {
       titulo: "Componente de redacción asistida",
-      desc: "Proveedor del modelo empleado en las justificaciones (la temperatura permanece fija en 0 por diseño, para asegurar reproducibilidad).",
+      desc: "Proveedor del modelo empleado en las justificaciones.",
       disponible: esAdmin(),
       href: "#/ajustes/ia",
       soloAdmin: true,
@@ -2568,14 +2568,7 @@ async function renderEstadoIA() {
         </div>
         ${estado.modelo ? `<div><div class="text-muted" style="font-size:12px;">Modelo</div><div style="font-size:14px;">${esc(estado.modelo)}</div></div>` : ""}
         <hr class="hr" style="margin:4px 0;">
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:16px;">
-          <div>
-            <div class="text-muted" style="font-size:12px;">Temperatura</div>
-            <div style="font-size:14px;">${estado.temperatura} (fija, no editable)</div>
-          </div>
-          <span class="tag tag-outline">Resguardo de diseño</span>
-        </div>
-        <p class="text-muted" style="font-size:12.5px; margin:0;">La temperatura se mantiene en 0 por diseño — favorece que el modelo responda de manera consistente ante la misma entrada — y por eso no se expone como parámetro configurable, a diferencia de los umbrales de ponderación.</p>
+        <p class="text-muted" style="font-size:12.5px; margin:0;">Este modelo no admite configurar la temperatura como parámetro, por eso no se expone como editable acá, a diferencia de los umbrales de ponderación. De todas formas, el componente de IA nunca decide valores numéricos: solo redacta en lenguaje natural sobre resultados ya calculados por reglas explícitas.</p>
       </div>
       ${
         estado.proveedor !== "anthropic"

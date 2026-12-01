@@ -230,7 +230,6 @@ class AnthropicLLMClient(LLMClient):
         respuesta = self._client.messages.create(
             model=self._model,
             max_tokens=600,
-            temperature=0,  # favorece la consistencia (RNF-10, 5.1.1)
             messages=[{"role": "user", "content": prompt}],
         )
         return "".join(block.text for block in respuesta.content if hasattr(block, "text"))
