@@ -1573,12 +1573,26 @@ function capacidadCardHtml(c, idx, n) {
         <div class="field">
           <label>Nivel actual (EA)</label>
           ${seg("actual", n.actual)}
-          <p class="text-muted" style="font-size:12px; margin:8px 0 0;">${n.actual ? esc(NIVEL_MADUREZ_DESC[n.actual]) : "Sin definir todavía."}</p>
+          ${
+            n.actual
+              ? `<div class="banner" style="margin-top:8px; display:flex; align-items:center; gap:10px; font-size:12px; padding:10px 14px;">
+                  <span style="flex:none; width:20px; height:20px; border-radius:50%; background:var(--color-accent); color:#fff; display:grid; place-items:center; font-family:var(--font-heading); font-size:11px;">${n.actual}</span>
+                  <span>${esc(NIVEL_MADUREZ_DESC[n.actual])}</span>
+                </div>`
+              : `<p class="text-muted" style="font-size:12px; margin:8px 0 0;">Sin definir todavía.</p>`
+          }
         </div>
         <div class="field">
           <label>Nivel objetivo (EO)</label>
           ${seg("objetivo", n.objetivo)}
-          <p class="text-muted" style="font-size:12px; margin:8px 0 0;">${n.objetivo ? esc(NIVEL_MADUREZ_DESC[n.objetivo]) : "Sin definir todavía."}</p>
+          ${
+            n.objetivo
+              ? `<div class="banner" style="margin-top:8px; display:flex; align-items:center; gap:10px; font-size:12px; padding:10px 14px; background:var(--color-accent-2-100); color:var(--color-accent-2-800);">
+                  <span style="flex:none; width:20px; height:20px; border-radius:50%; background:var(--color-accent-2); color:#fff; display:grid; place-items:center; font-family:var(--font-heading); font-size:11px;">${n.objetivo}</span>
+                  <span>${esc(NIVEL_MADUREZ_DESC[n.objetivo])}</span>
+                </div>`
+              : `<p class="text-muted" style="font-size:12px; margin:8px 0 0;">Sin definir todavía.</p>`
+          }
         </div>
       </div>
     </div>`;
