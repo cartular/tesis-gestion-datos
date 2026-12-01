@@ -765,19 +765,6 @@ function renderRegistrarPaso1() {
           <span style="flex:none; width:24px; height:24px; border-radius:50%; background:var(--color-accent); color:#fff; display:grid; place-items:center; font-family:var(--font-heading); font-size:12px;">${esc(s.entorno_tecnologico_nivel)}</span>
           <span>${esc(ENTORNO_DESC[s.entorno_tecnologico_nivel])}</span>
         </div>
-        <details style="margin-top:10px;">
-          <summary style="font-size:13px; color:var(--color-accent-700); cursor:pointer;">Ver descripción de cada nivel</summary>
-          <div style="display:flex; flex-direction:column; gap:10px; margin-top:14px;">
-            ${[1, 2, 3, 4, 5]
-              .map(
-                (n) => `<div style="display:flex; gap:10px; align-items:flex-start;">
-                  <span class="tag tag-accent" style="flex:none;">${n}</span>
-                  <div style="font-size:12px; line-height:1.4;"><strong>${esc(ENTORNO_LABELS[n])}</strong><div class="text-muted">${esc(ENTORNO_DESC[n])}</div></div>
-                </div>`
-              )
-              .join("")}
-          </div>
-        </details>
       </div>
       <div class="field">
         <label>Descripción del entorno tecnológico (opcional)</label>
