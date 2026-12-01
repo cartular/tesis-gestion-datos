@@ -232,7 +232,7 @@ class AnthropicLLMClient(LLMClient):
             max_tokens=600,
             messages=[{"role": "user", "content": prompt}],
         )
-        return "".join(block.text for block in respuesta.content if hasattr(block, "text"))
+        return "".join(block.text for block in respuesta.content if getattr(block, "text", None))
 
 
 def build_llm_client() -> LLMClient:
