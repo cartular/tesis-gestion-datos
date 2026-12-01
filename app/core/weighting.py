@@ -54,7 +54,7 @@ def _resultado(nivel: int, dato: str, regla: str, parcial: bool = False) -> tupl
 
 
 def _regla_funcional(brechas: list[Brecha], umbrales: dict[str, float]) -> tuple[int, str, str, bool]:
-    dato = "Brechas (4.5.3) y prioridades (4.4.5)"
+    dato = "Brechas y prioridades"
     if not brechas:
         return _resultado(NIVEL_NEUTRO, dato, "No se relevaron brechas para esta evaluación.", parcial=True)
 
@@ -83,7 +83,7 @@ def _regla_funcional(brechas: list[Brecha], umbrales: dict[str, float]) -> tuple
 
 
 def _regla_organizacional(org: Organizacion) -> tuple[int, str, str, bool]:
-    dato = "Colaboradores, sedes y países (4.4.1)"
+    dato = "Colaboradores, sedes y países"
     personas, sedes, multipais = org.cantidad_personas, org.cantidad_sedes, org.opera_en_mas_de_un_pais
     if personas is None or sedes is None or multipais is None:
         return _resultado(NIVEL_NEUTRO, dato, "No se relevó la cantidad de colaboradores, sedes o países.", parcial=True)
@@ -97,7 +97,7 @@ def _regla_organizacional(org: Organizacion) -> tuple[int, str, str, bool]:
 
 
 def _regla_tecnica(org: Organizacion, umbrales: dict[str, float]) -> tuple[int, str, str, bool]:
-    dato = "Entorno tecnológico (4.4.4)"
+    dato = "Entorno tecnológico"
     sistemas, automatizados = org.cantidad_sistemas_criticos, org.intercambios_automatizados
     if sistemas is None or automatizados is None:
         return _resultado(NIVEL_NEUTRO, dato, "No se relevó la cantidad de sistemas críticos ni el grado de automatización.", parcial=True)
@@ -122,7 +122,7 @@ def _regla_tecnica(org: Organizacion, umbrales: dict[str, float]) -> tuple[int, 
 
 
 def _regla_normativa(org: Organizacion) -> tuple[int, str, str, bool]:
-    dato = "Nivel de regulación (4.4.2)"
+    dato = "Nivel de regulación"
     audita, certificacion, sensibles = org.organismo_control_audita, org.certificacion_exigida, org.trata_datos_sensibles
     if audita is None or certificacion is None or sensibles is None:
         return _resultado(NIVEL_NEUTRO, dato, "No se relevó el nivel de regulación aplicable.", parcial=True)
@@ -143,7 +143,7 @@ def _regla_normativa(org: Organizacion) -> tuple[int, str, str, bool]:
 
 
 def _regla_viabilidad(org: Organizacion) -> tuple[int, str, str, bool]:
-    dato = "Personal y presupuesto (4.4.3)"
+    dato = "Personal y presupuesto"
     personal, presupuesto = org.personal_gestion_datos, org.presupuesto_asignado
     if personal is None or presupuesto is None:
         return _resultado(NIVEL_NEUTRO, dato, "No se relevó el personal ni el presupuesto asignado a la gestión de datos.", parcial=True)

@@ -432,7 +432,7 @@ function renderLogin() {
             <button class="btn btn-primary btn-block" style="min-height:46px; font-size:15px;" type="submit" id="btn-login">Ingresar</button>
           </form>
           <div style="margin-top:34px; padding:16px 18px; border-radius:22px; background:var(--color-accent-100); font-size:13px; color:var(--color-accent-800);">
-            Entorno de demostración: <strong>demo@tesis.local</strong> · contraseña <strong>Demo123!</strong>
+            Entorno de demostración: <strong>demo@sistema.local</strong> · contraseña <strong>Demo123!</strong>
           </div>
         </div>
       </div>
@@ -647,7 +647,7 @@ const registrarState = {
   entorno_tecnologico_descripcion: "",
   prioridades: [], // [{texto, orden, descripcion, horizonte}]
   documentos: [], // nombres de archivo adjuntados (solo visual, no se suben al servidor todavía)
-  // Relevamiento para la ponderación de factores de adecuación (Anexo B.9, Tabla B.29).
+  // Relevamiento para la ponderación de factores de adecuación.
   cantidad_sedes: "1",
   opera_en_mas_de_un_pais: false,
   cantidad_sistemas_criticos: "",
@@ -695,7 +695,7 @@ function resetRegistrarState() {
   });
 }
 
-// Campos booleanos del relevamiento (Anexo B.9) que se editan con un <select>
+// Campos booleanos del relevamiento que se editan con un <select>
 // Sí/No (segControl de dos opciones, valor "si"/"no" convertido a boolean).
 const CAMPOS_BOOLEANOS_PONDERACION = [
   "opera_en_mas_de_un_pais",
@@ -782,7 +782,7 @@ function renderRegistrarPaso1() {
       </div>
       <hr class="hr" style="margin:0;">
       <div>
-        <h4 style="margin-bottom:4px;">Datos para el cálculo de pesos (Anexo B.9)</h4>
+        <h4 style="margin-bottom:4px;">Datos para el cálculo de pesos</h4>
         <p class="text-muted" style="font-size:13px; margin:0;">Con estos datos del relevamiento el sistema determina el nivel de importancia (1 a 3) de cada factor de adecuación y, a partir de él, su peso. El consultor podrá ajustar el nivel más adelante, con justificación.</p>
       </div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:22px;">
@@ -1696,7 +1696,7 @@ function renderPonderacionPanel(ev, pesos, detalle) {
   const s = ajustePesoState;
   return `<div style="margin-top:18px;">
     <h5 style="margin-bottom:4px;">Ponderación de factores de adecuación</h5>
-    <p class="text-muted" style="font-size:12px; margin:0 0 14px;">Calculada con el procedimiento de tres pasos del apartado 4.8.1 (nivel neutro, ajuste por regla del Anexo B.9, normalización). El consultor puede ajustar el nivel de un factor — nunca el peso de manera directa — cuando disponga de información que las reglas no contemplan, dejando constancia de la justificación.</p>
+    <p class="text-muted" style="font-size:12px; margin:0 0 14px;">Calculada con un procedimiento de tres pasos (nivel neutro, ajuste por regla, normalización). El consultor puede ajustar el nivel de un factor — nunca el peso de manera directa — cuando disponga de información que las reglas no contemplan, dejando constancia de la justificación.</p>
     ${ev.resultado && ev.resultado.explicacion_pesos ? `<p style="font-size:12.5px; background:var(--color-bg); border-radius:14px; padding:12px 16px; margin:0 0 14px;">${esc(ev.resultado.explicacion_pesos)}</p>` : ""}
     <div style="display:flex; flex-direction:column; gap:10px;">
       ${Object.entries(pesos)
@@ -1724,7 +1724,7 @@ function renderPonderacionPanel(ev, pesos, detalle) {
                       <label>Nuevo nivel</label>
                       ${segControl("ajuste-nivel", [1, 2, 3].map((n) => ({ value: n, label: `${n}` })), s.nivel != null ? s.nivel : d.nivel_final)}
                     </div>
-                    <div class="field"><label>Justificación (obligatoria)</label><textarea class="input" id="ajuste-justificacion" placeholder="Información del relevamiento no contemplada por las reglas del Anexo B.9.">${esc(s.justificacion)}</textarea></div>
+                    <div class="field"><label>Justificación (obligatoria)</label><textarea class="input" id="ajuste-justificacion" placeholder="Información del relevamiento no contemplada por las reglas vigentes.">${esc(s.justificacion)}</textarea></div>
                     ${s.error ? `<div class="banner banner-error" style="font-size:12px;">${esc(s.error)}</div>` : ""}
                     <div><button class="btn btn-primary" type="button" id="btn-guardar-ajuste" ${s.guardando ? "disabled" : ""}>${s.guardando ? '<span class="spinner"></span>' : "Guardar ajuste y reprocesar"}</button></div>
                   </div>`
@@ -2030,14 +2030,14 @@ async function renderAjustes() {
     },
     {
       titulo: "Base de conocimiento de marcos",
-      desc: "Incorporar nuevas versiones de los marcos y corregir versiones existentes, con historial de cambios (Anexo C.1).",
+      desc: "Incorporar nuevas versiones de los marcos y corregir versiones existentes, con historial de cambios.",
       disponible: esAdmin(),
       href: "#/ajustes/marcos",
       soloAdmin: true,
     },
     {
       titulo: "Umbrales de configuración",
-      desc: "Parámetros de las reglas de ponderación (Anexo B.9) identificados como convenciones ajustables, versionados.",
+      desc: "Parámetros de las reglas de ponderación identificados como convenciones ajustables, versionados.",
       disponible: esAdmin(),
       href: "#/ajustes/umbrales",
       soloAdmin: true,
@@ -2107,7 +2107,7 @@ async function pintarUmbrales(umbrales) {
     <div style="max-width:820px;">
       <button class="btn btn-ghost" style="margin-bottom:14px;" data-nav="#/ajustes">← Volver a Ajustes</button>
       <h1 style="font-size:40px; margin-bottom:8px;">Umbrales de configuración</h1>
-      <p class="text-muted" style="font-size:15px; margin-bottom:28px;">Umbrales de las reglas de ponderación (apartado 4.8.3 y Anexo B.9, Tabla B.30) que la tesis identifica como convenciones ajustables — a diferencia de los que se apoyan en una referencia externa fija (p. ej. la clasificación de PyME de la Comisión Europea) o en una escala estructural del modelo, que permanecen fijos. Cada cambio queda versionado: no se sobrescribe el valor anterior.</p>
+      <p class="text-muted" style="font-size:15px; margin-bottom:28px;">Umbrales de las reglas de ponderación definidos como convenciones ajustables — a diferencia de los que se apoyan en una referencia externa fija (p. ej. la clasificación de PyME de la Comisión Europea) o en una escala estructural del modelo, que permanecen fijos. Cada cambio queda versionado: no se sobrescribe el valor anterior.</p>
       <div style="display:flex; flex-direction:column; gap:14px;">
         ${umbrales
           .map((u) => {
@@ -2118,7 +2118,6 @@ async function pintarUmbrales(umbrales) {
                 <div>
                   <div style="display:flex; align-items:center; gap:10px;">
                     <span style="font-family:var(--font-heading); font-size:17px;">${esc(u.label)}</span>
-                    <span class="tag tag-outline">${esc(u.apartado)}</span>
                   </div>
                   <p class="text-muted" style="font-size:13px; margin:6px 0 0; max-width:560px;">${esc(u.descripcion)}</p>
                 </div>
@@ -2229,7 +2228,7 @@ function bindUmbralesEvents(umbrales) {
 }
 
 // ---------------------------------------------------------------------------
-// Ajustes: base de conocimiento de marcos (5.7.2 / Anexo C.1)
+// Ajustes: base de conocimiento de marcos
 // ---------------------------------------------------------------------------
 
 async function renderAjustesMarcos() {
@@ -2247,7 +2246,7 @@ async function renderAjustesMarcos() {
     <div style="max-width:1000px;">
       <button class="btn btn-ghost" style="margin-bottom:14px;" data-nav="#/ajustes">← Volver a Ajustes</button>
       <h1 style="font-size:40px; margin-bottom:8px;">Base de conocimiento de marcos</h1>
-      <p class="text-muted" style="font-size:15px; margin-bottom:28px;">Administración de versiones de los seis marcos analizados (apartado 4.2). Incorporar una edición nueva no altera las versiones anteriores ni las evaluaciones que ya las usaron (Anexo C.1); ampliar el catálogo con marcos nuevos queda fuera de este alcance (línea futura, apartado 9.4).</p>
+      <p class="text-muted" style="font-size:15px; margin-bottom:28px;">Administración de versiones de los seis marcos analizados. Incorporar una edición nueva no altera las versiones anteriores ni las evaluaciones que ya las usaron; ampliar el catálogo con marcos nuevos queda fuera de este alcance por ahora.</p>
       <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:16px;">
         ${marcos
           .map(
@@ -2313,11 +2312,11 @@ function renderFormVersion(formId, valores, capacidades, submitLabel) {
         <div class="field"><label>¿Aplicable a PyME?</label>${selectCampo("aplicable_pyme", [{ value: "si", label: "Sí" }, { value: "no", label: "No" }], valores.aplicable_pyme ? "si" : "no")}</div>
       </div>
       <div class="field">
-        <label>Fuentes * (una por línea — RF-18: toda versión exige su referencia)</label>
+        <label>Fuentes * (una por línea — toda versión exige su referencia)</label>
         <textarea class="input" name="fuentes" style="min-height:70px;" required>${esc((valores.fuentes || []).join("\n"))}</textarea>
       </div>
       <div class="field">
-        <label>Cobertura sobre el catálogo de capacidades (Tabla 23)</label>
+        <label>Cobertura sobre el catálogo de capacidades</label>
         <div style="display:flex; flex-direction:column; gap:8px;">
           ${capacidades
             .map((c) => {
@@ -2555,7 +2554,7 @@ async function renderEstadoIA() {
     <div style="max-width:720px;">
       <button class="btn btn-ghost" style="margin-bottom:14px;" data-nav="#/ajustes">← Volver a Ajustes</button>
       <h1 style="font-size:40px; margin-bottom:8px;">Componente de redacción asistida</h1>
-      <p class="text-muted" style="font-size:15px; margin-bottom:28px;">El componente de inteligencia artificial no decide ningún valor numérico (brechas, factores de adecuación, pesos, ranking): se limita a redactar en lenguaje natural las justificaciones y explicaciones sobre resultados ya calculados por reglas explícitas (apartado 5.9).</p>
+      <p class="text-muted" style="font-size:15px; margin-bottom:28px;">El componente de inteligencia artificial no decide ningún valor numérico (brechas, factores de adecuación, pesos, ranking): se limita a redactar en lenguaje natural las justificaciones y explicaciones sobre resultados ya calculados por reglas explícitas.</p>
       <div class="card elev-sm" style="padding:28px; gap:18px;">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:16px;">
           <div>
@@ -2573,7 +2572,7 @@ async function renderEstadoIA() {
           </div>
           <span class="tag tag-outline">Resguardo de diseño</span>
         </div>
-        <p class="text-muted" style="font-size:12.5px; margin:0;">La temperatura se mantiene en 0 por diseño — favorece que el modelo responda de manera consistente ante la misma entrada (apartado 6.3.5) — y por eso no se expone como parámetro configurable, a diferencia de los umbrales de ponderación.</p>
+        <p class="text-muted" style="font-size:12.5px; margin:0;">La temperatura se mantiene en 0 por diseño — favorece que el modelo responda de manera consistente ante la misma entrada — y por eso no se expone como parámetro configurable, a diferencia de los umbrales de ponderación.</p>
       </div>
       ${
         estado.proveedor !== "anthropic"

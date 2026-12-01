@@ -135,7 +135,7 @@ def _texto_de_ejemplo(prompt: str) -> str | None:
         if m["ajustados"] == "ninguno":
             nota_ajuste = (
                 "Ningún factor fue ajustado manualmente por el consultor: los pesos surgen "
-                "íntegramente de las reglas documentadas en el Anexo B.9."
+                "íntegramente de las reglas vigentes."
             )
         else:
             nota_ajuste = (
@@ -144,7 +144,7 @@ def _texto_de_ejemplo(prompt: str) -> str | None:
             )
         return (
             f"La ponderación de los factores de adecuación para {m['org']} se obtuvo aplicando "
-            "el procedimiento de tres pasos definido en el apartado 4.8.1: un punto de partida "
+            "un procedimiento de tres pasos: un punto de partida "
             "neutro con los cinco factores en igual nivel de importancia, un ajuste según datos "
             "concretos del relevamiento organizacional y la normalización de los niveles "
             f"resultantes. Los pesos finales obtenidos son: {m['pesos']}. {nota_ajuste}"

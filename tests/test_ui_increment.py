@@ -78,7 +78,7 @@ def test_login_incorrecto_muestra_error(api_url):
     email = [ti for ti in at.text_input if "Correo" in ti.label][0]
     pw = [ti for ti in at.text_input if "Contraseña" in ti.label][0]
     btn = [b for b in at.button if b.label == "Ingresar"][0]
-    email.set_value("demo@tesis.local")
+    email.set_value("demo@sistema.local")
     pw.set_value("clave-incorrecta")
     btn.click()
     at.run()
@@ -92,7 +92,7 @@ def test_login_correcto_muestra_menu(api_url):
     email = [ti for ti in at.text_input if "Correo" in ti.label][0]
     pw = [ti for ti in at.text_input if "Contraseña" in ti.label][0]
     btn = [b for b in at.button if b.label == "Ingresar"][0]
-    email.set_value("demo@tesis.local")
+    email.set_value("demo@sistema.local")
     pw.set_value("Demo123!")
     btn.click()
     at.run()
@@ -116,7 +116,7 @@ def test_flujo_completo_organizacion_y_evaluacion(api_url):
         with urllib.request.urlopen(req) as resp:
             return json.loads(resp.read())
 
-    token = call("POST", "/auth/login", body={"email": "demo@tesis.local", "password": "Demo123!"})["token"]
+    token = call("POST", "/auth/login", body={"email": "demo@sistema.local", "password": "Demo123!"})["token"]
     usuario = call("GET", "/auth/me", token=token)
     org = call(
         "POST", "/organizaciones", token=token,
@@ -191,7 +191,7 @@ def test_modulos_marcos_y_ajustes_renderizan_sin_error(api_url):
 
     req = urllib.request.Request(
         api_url + "/auth/login",
-        data=json.dumps({"email": "demo@tesis.local", "password": "Demo123!"}).encode(),
+        data=json.dumps({"email": "demo@sistema.local", "password": "Demo123!"}).encode(),
         headers={"Content-Type": "application/json"},
         method="POST",
     )

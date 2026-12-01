@@ -324,7 +324,7 @@ class VersionMarcoCorreccionIn(BaseModel):
     @classmethod
     def _fuentes_no_vacias(cls, v):
         if v is not None and (not v or any(not f.strip() for f in v)):
-            raise ValueError("si se corrigen las fuentes, no pueden quedar vacías (RF-18)")
+            raise ValueError("si se corrigen las fuentes, no pueden quedar vacías")
         return v
 
     @field_validator("cobertura")
@@ -445,7 +445,6 @@ async def listar_umbrales(request: Request):
             "clave": clave,
             "label": meta["label"],
             "descripcion": meta["descripcion"],
-            "apartado": meta["apartado"],
             "minimo": meta["minimo"],
             "maximo": meta["maximo"],
             "valor_por_defecto": meta["default"],

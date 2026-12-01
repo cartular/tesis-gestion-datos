@@ -23,7 +23,7 @@ from app.core.models import (
 from app.core.orchestrator import procesar_evaluacion
 from app.db.repository import store
 
-DEMO_EMAIL = "demo@tesis.local"
+DEMO_EMAIL = "demo@sistema.local"
 DEMO_PASSWORD = "Demo123!"  # solo entorno de desarrollo/demo, ver ui/streamlit_app.py
 
 # Mismo caso de ejecución completa descripto en el apartado 6.5.5 de la tesis
@@ -32,7 +32,7 @@ DEMO_PASSWORD = "Demo123!"  # solo entorno de desarrollo/demo, ver ui/streamlit_
 # la gobernanza, el cumplimiento normativo y la calidad de datos"), para que
 # el entorno desplegado muestre, desde el primer arranque, un caso
 # trazable punto por punto a la tesis (Tabla 35) en vez de empezar vacío.
-ORGANIZACION_DEMO_NOMBRE = "Entidad Financiera de Ejemplo (Cap. VI, 6.5.5)"
+ORGANIZACION_DEMO_NOMBRE = "Entidad Financiera de Ejemplo"
 
 # Brechas del caso de la tesis: "nueve capacidades con brecha activa sobre
 # las diez evaluadas. La mayor fue gobierno de datos, con tres niveles de
@@ -105,7 +105,7 @@ def seed_organizacion_demo() -> None:
         entorno_tecnologico_nivel=3,
         entorno_tecnologico_descripcion=(
             "Sistemas principales identificados y procedimientos definidos, con algunas "
-            "integraciones estables (caso de ejemplo del apartado 6.5.5)."
+            "integraciones estables."
         ),
         cantidad_personas=120,
         categoria_tamano="mediana",

@@ -26,7 +26,6 @@ UMBRALES_CATALOGO: dict[str, dict] = {
         "minimo": 0.0,
         "maximo": 2.0,
         "label": "Umbral de proximidad (δ)",
-        "apartado": "4.8.3",
         "descripcion": (
             "Diferencia máxima entre los niveles de adecuación de los dos primeros "
             "puestos del ranking para no considerarlos equivalentes y activar el "
@@ -38,7 +37,6 @@ UMBRALES_CATALOGO: dict[str, dict] = {
         "minimo": 0.01,
         "maximo": 1.0,
         "label": "Porcentaje de capacidades con brecha (factor funcional)",
-        "apartado": "Anexo B.9 (Tabla B.29 / B.30)",
         "descripcion": (
             "Proporción mínima de capacidades evaluadas con brecha B ≥ 2 que eleva "
             "a nivel 3 el factor de adecuación funcional."
@@ -49,7 +47,6 @@ UMBRALES_CATALOGO: dict[str, dict] = {
         "minimo": 0,
         "maximo": 1000,
         "label": "Sistemas críticos — umbral de nivel 1 (factor técnico)",
-        "apartado": "Anexo B.9 (Tabla B.29 / B.30)",
         "descripcion": (
             "Cantidad máxima de sistemas que almacenan datos críticos, con "
             "intercambios automatizados entre ellos, para asignar nivel 1 al "
@@ -61,7 +58,6 @@ UMBRALES_CATALOGO: dict[str, dict] = {
         "minimo": 1,
         "maximo": 10000,
         "label": "Sistemas críticos — umbral de nivel 3 (factor técnico)",
-        "apartado": "Anexo B.9 (Tabla B.29 / B.30)",
         "descripcion": (
             "Cantidad de sistemas que almacenan datos críticos a partir de la cual "
             "el factor de adecuación técnica sube a nivel 3."
