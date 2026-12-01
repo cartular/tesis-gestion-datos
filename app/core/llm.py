@@ -27,6 +27,7 @@ import os
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import Callable
 
 
 @dataclass
@@ -241,3 +242,27 @@ def build_llm_client() -> LLMClient:
     if api_key:
         return AnthropicLLMClient(api_key=api_key)
     return MockLLMClient()
+
+
+class LLMClientConProgreso(LLMClient):
+    """
+    Envuelve otro LLMClient para notificar, después de cada llamada
+    completada, un callback sin argumentos — usado por app/api/main.py para
+    reportar el avance del procesamiento (cada evaluación hace varias
+    llamadas en secuencia, que con un modelo real pueden tardar bastante).
+    No cambia ningún resultado: delega todo en el cliente envuelto.
+    """
+
+    def __init__(self, interno: LLMClient, al_completar_llamada: Callable[[], None]):
+        self._interno = interno
+        self._al_completar_llamada = al_completar_llamada
+
+    def valorar_factor(self, factor, marco_nombre, contexto, rubrica):
+        resultado = self._interno.valorar_factor(factor, marco_nombre, contexto, rubrica)
+        self._al_completar_llamada()
+        return resultado
+
+    def generar_texto(self, prompt, contexto):
+        resultado = self._interno.generar_texto(prompt, contexto)
+        self._al_completar_llamada()
+        return resultado

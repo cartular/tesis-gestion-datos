@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from pathlib import Path
 
 from starlette.applications import Starlette
+from starlette.background import BackgroundTask
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Mount, Route
@@ -31,7 +32,7 @@ from starlette.staticfiles import StaticFiles
 
 from app.api.serializers import documento_a_dict, evaluacion_a_dict, organizacion_a_dict, usuario_a_dict, version_marco_a_dict
 from app.core.auth import crear_token, hash_password, verificar_password, verificar_token
-from app.core.llm import build_llm_client
+from app.core.llm import build_llm_client, LLMClientConProgreso
 from app.core.models import (
     ESTADOS_EVALUACION_ACTIVOS,
     Documento,
@@ -50,7 +51,7 @@ from app.core.models import (
     derivar_tamano_legacy,
 )
 from app.core.configuracion import UMBRALES_CATALOGO, validar_valor
-from app.core.gaps import calcular_brechas
+from app.core.gaps import calcular_brechas, capacidades_requeridas
 from app.core.orchestrator import procesar_evaluacion, validar_evaluacion
 from app.core.weighting import calcular_pesos
 from app.data.capacidades import CAPACIDADES
@@ -63,6 +64,80 @@ _llm_client = build_llm_client()
 MAX_DOCUMENTO_BYTES = 20 * 1024 * 1024  # 20 MB
 
 TOTAL_CAPACIDADES = len(CAPACIDADES)
+
+# Avance del procesamiento por IA de una evaluación en curso (clave: id de la
+# evaluación). Se guarda en memoria, no en la base de datos: es información
+# transitoria solo para que la interfaz muestre una barra de progreso
+# mientras procesar_evaluacion corre en segundo plano (ver finalizar_evaluacion
+# y progreso_evaluacion_ia). Se pierde si el proceso se reinicia, lo cual es
+# aceptable porque el procesamiento en sí no depende de este estado.
+_progreso_ia: dict[str, dict] = {}
+
+
+def _contar_llamadas_ia(evaluacion, marcos: list) -> int:
+    """
+    Cuenta de antemano cuántas llamadas al componente de IA va a hacer
+    procesar_evaluacion para esta evaluación, para poder mostrar un
+    progreso real (no estimado): 4 por cada marco vigente (todos los
+    factores salvo el funcional, que es puramente determinístico), 1 por
+    la recomendación, 1 por cada acción del roadmap y 2 más (explicación de
+    pesos y resumen general).
+    """
+    brechas = calcular_brechas(evaluacion.respuestas, evaluacion.objetivos)
+    brechas_prioritarias = capacidades_requeridas(brechas)
+    marcos_vigentes = sum(1 for m in marcos if any(v.estado == "vigente" for v in m.versiones))
+    return marcos_vigentes * 4 + 1 + len(brechas_prioritarias) + 2
+
+
+def _disparar_procesamiento_en_background(
+    ev, org, usuario_id: str, accion: str, umbrales: dict, marcos: list, matriz_cobertura: dict,
+    con_contexto: bool = False,
+) -> BackgroundTask:
+    """
+    Arma el BackgroundTask que corre procesar_evaluacion (lento si el
+    componente de IA está conectado a un modelo real) después de responder,
+    y deja en _progreso_ia el avance para que la interfaz lo consulte
+    (progreso_evaluacion_ia). `accion` es la que queda registrada en la
+    auditoría ("finalizar" o "ajustar_pesos").
+    """
+    total = _contar_llamadas_ia(ev, marcos)
+    _progreso_ia[ev.id] = {"hecho": 0, "total": total, "terminado": False, "error": None}
+
+    def _avance():
+        estado = _progreso_ia.get(ev.id)
+        if estado is not None:
+            estado["hecho"] += 1
+
+    llm_con_progreso = LLMClientConProgreso(_llm_client, _avance)
+
+    def _procesar():
+        try:
+            ev_procesada = procesar_evaluacion(ev, org, llm_con_progreso, umbrales, marcos, matriz_cobertura)
+            if con_contexto:
+                ev_procesada.contexto = organizacion_a_dict(org)
+            ev_procesada.actualizado_por = usuario_id
+            store.guardar_resultado_evaluacion(ev_procesada)
+            store.registrar_auditoria(
+                AuditEvent(entidad="evaluacion", entidad_id=ev.id, accion=accion, usuario_id=usuario_id)
+            )
+        except Exception as exc:  # noqa: BLE001 — se reporta a la UI, no se deja sin registrar
+            _progreso_ia[ev.id]["error"] = str(exc)
+        finally:
+            _progreso_ia[ev.id]["terminado"] = True
+
+    return BackgroundTask(_procesar)
+
+
+async def progreso_evaluacion_ia(request: Request):
+    """Avance del procesamiento por IA de una evaluación (ver _progreso_ia)."""
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    ev_id = request.path_params["ev_id"]
+    estado = _progreso_ia.get(ev_id)
+    if estado is None:
+        return JSONResponse({"error": "no hay un procesamiento en curso para esta evaluación"}, status_code=404)
+    return JSONResponse(estado)
 
 
 # ---------------------------------------------------------------------------
@@ -1045,16 +1120,15 @@ async def finalizar_evaluacion(request: Request):
         return JSONResponse({"error": "organización no encontrada"}, status_code=404)
 
     # Procesamiento autónomo e ininterrumpido (5.5) — función sin modificar.
-    ev = procesar_evaluacion(
-        ev, org, _llm_client, store.obtener_umbrales_vigentes(),
-        store.obtener_catalogo_marcos(), store.obtener_matriz_cobertura(),
+    # Corre en segundo plano (puede tardar con el componente de IA conectado
+    # a un modelo real): la respuesta vuelve enseguida con el total de
+    # llamadas previstas, y la interfaz sondea progreso_evaluacion_ia.
+    tarea = _disparar_procesamiento_en_background(
+        ev, org, usuario.id, "finalizar",
+        store.obtener_umbrales_vigentes(), store.obtener_catalogo_marcos(), store.obtener_matriz_cobertura(),
+        con_contexto=True,
     )
-    ev.contexto = organizacion_a_dict(org)
-    ev.actualizado_por = usuario.id
-    ev = store.guardar_resultado_evaluacion(ev)
-    store.registrar_auditoria(AuditEvent(entidad="evaluacion", entidad_id=ev.id, accion="finalizar", usuario_id=usuario.id))
-
-    return JSONResponse(evaluacion_a_dict(ev, TOTAL_CAPACIDADES))
+    return JSONResponse({"estado": "procesando", "evaluacion_id": ev.id, "total_pasos_ia": _progreso_ia[ev.id]["total"]}, background=tarea)
 
 
 async def ajustar_pesos_evaluacion(request: Request):
@@ -1113,17 +1187,11 @@ async def ajustar_pesos_evaluacion(request: Request):
     store.guardar_ajustes_pesos(ev.id, ajustes_finales)
     ev = store.obtener_evaluacion(ev.id)
 
-    ev = procesar_evaluacion(
-        ev, org, _llm_client, umbrales_vigentes,
-        store.obtener_catalogo_marcos(), store.obtener_matriz_cobertura(),
+    tarea = _disparar_procesamiento_en_background(
+        ev, org, usuario.id, "ajustar_pesos",
+        umbrales_vigentes, store.obtener_catalogo_marcos(), store.obtener_matriz_cobertura(),
     )
-    ev.actualizado_por = usuario.id
-    ev = store.guardar_resultado_evaluacion(ev)
-    store.registrar_auditoria(
-        AuditEvent(entidad="evaluacion", entidad_id=ev.id, accion="ajustar_pesos", usuario_id=usuario.id)
-    )
-
-    return JSONResponse(evaluacion_a_dict(ev, TOTAL_CAPACIDADES))
+    return JSONResponse({"estado": "procesando", "evaluacion_id": ev.id, "total_pasos_ia": _progreso_ia[ev.id]["total"]}, background=tarea)
 
 
 async def listar_evaluaciones(request: Request):
@@ -1244,6 +1312,7 @@ routes = [
     Route("/evaluaciones/{ev_id}", obtener_evaluacion, methods=["GET"]),
     Route("/evaluaciones/{ev_id}/respuestas", guardar_respuestas_parciales, methods=["PATCH"]),
     Route("/evaluaciones/{ev_id}/finalizar", finalizar_evaluacion, methods=["POST"]),
+    Route("/evaluaciones/{ev_id}/progreso-ia", progreso_evaluacion_ia, methods=["GET"]),
     Route("/evaluaciones/{ev_id}/ajustar-pesos", ajustar_pesos_evaluacion, methods=["POST"]),
     Route("/evaluaciones/{ev_id}/validar", validar_evaluacion_endpoint, methods=["POST"]),
     Route("/evaluaciones/{ev_id}/informe", generar_informe, methods=["GET"]),

@@ -252,7 +252,8 @@ def test_finalizar_calcula_brecha_y_persiste_contexto(client, auth_headers):
     )
     r = client.post(f"/evaluaciones/{ev['id']}/finalizar", headers=auth_headers)
     assert r.status_code == 200
-    data = r.json()
+    assert r.json()["estado"] == "procesando"
+    data = client.get(f"/evaluaciones/{ev['id']}", headers=auth_headers).json()
     assert data["estado_label"] == "Finalizada"
     assert all(b["valor"] == 3 for b in data["resultado"]["brechas"])
     assert data["contexto"]["nombre"] == org["nombre"]
@@ -453,7 +454,8 @@ def _completar_y_finalizar(client, auth_headers, org_id):
     )
     r = client.post(f"/evaluaciones/{ev['id']}/finalizar", headers=auth_headers)
     assert r.status_code == 200
-    return r.json()
+    assert r.json()["estado"] == "procesando"
+    return client.get(f"/evaluaciones/{ev['id']}", headers=auth_headers).json()
 
 
 def test_organizacion_guarda_datos_de_relevamiento_para_ponderacion(client, auth_headers):
@@ -524,7 +526,8 @@ def test_ajustar_pesos_cambia_nivel_y_conserva_trazabilidad(client, auth_headers
         headers=auth_headers,
     )
     assert r.status_code == 200
-    ev = r.json()
+    assert r.json()["estado"] == "procesando"
+    ev = client.get(f"/evaluaciones/{ev_id}", headers=auth_headers).json()
     detalle_despues = ev["resultado"]["detalle_pesos"]["normativa"]
     assert detalle_despues["nivel_regla"] == 1  # se conserva el valor original
     assert detalle_despues["nivel_final"] == 3  # se aplica el ajuste

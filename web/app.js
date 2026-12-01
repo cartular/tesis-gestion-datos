@@ -394,6 +394,52 @@ async function mountScreen(activeKey, mainHtmlStr) {
 }
 
 // ---------------------------------------------------------------------------
+// Progreso del procesamiento por IA (finalizar / ajustar-pesos): ambos
+// endpoints responden enseguida y procesan en segundo plano; acá se sondea
+// el avance real (cantidad de llamadas a la IA ya completadas) hasta que
+// termina, en vez de dejar al usuario sin ninguna señal durante la espera.
+// ---------------------------------------------------------------------------
+
+function pintarProcesandoIA(hecho, total) {
+  const pct = total ? Math.min(100, Math.round((100 * hecho) / total)) : 0;
+  mountScreen(
+    "evaluaciones",
+    `<div style="max-width:560px; margin:90px auto 0; text-align:center;">
+      <div class="spinner" style="width:34px; height:34px; border-width:4px; margin:0 auto 24px;"></div>
+      <h2 style="font-size:26px; margin-bottom:8px;">Procesando con inteligencia artificial</h2>
+      <p class="text-muted" style="font-size:14px; margin-bottom:28px;">Puede tardar varios minutos: cada factor de adecuación y cada acción del roadmap se redactan con el modelo conectado.</p>
+      <div style="display:flex; align-items:center; gap:16px;">
+        <div style="flex:1; height:10px; border-radius:999px; background:var(--color-surface); overflow:hidden;">
+          <div style="height:100%; width:${pct}%; background:var(--color-accent); transition:width .4s ease;"></div>
+        </div>
+        <span style="font-size:13px; font-family:var(--font-heading); flex:none; min-width:40px;">${pct}%</span>
+      </div>
+      <p class="text-muted" style="font-size:12px; margin-top:10px;">${hecho} de ${total || "?"} llamadas a la IA completadas.</p>
+    </div>`
+  );
+}
+
+function esperarProcesamientoIA(evId, totalInicial) {
+  return new Promise((resolve, reject) => {
+    pintarProcesandoIA(0, totalInicial);
+    const intervalo = setInterval(async () => {
+      try {
+        const estado = await api("GET", `/evaluaciones/${evId}/progreso-ia`);
+        pintarProcesandoIA(estado.hecho, estado.total || totalInicial);
+        if (estado.terminado) {
+          clearInterval(intervalo);
+          if (estado.error) reject(new Error(estado.error));
+          else resolve();
+        }
+      } catch (err) {
+        clearInterval(intervalo);
+        reject(err);
+      }
+    }, 1200);
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Pantalla: login
 // ---------------------------------------------------------------------------
 
@@ -1675,13 +1721,13 @@ function bindEvalFormEvents(capacidades) {
     btn.disabled = true;
     btn.innerHTML = `<span class="spinner"></span>`;
     try {
-      await api("POST", `/evaluaciones/${s.evId}/finalizar`);
+      const resp = await api("POST", `/evaluaciones/${s.evId}/finalizar`);
+      await esperarProcesamientoIA(s.evId, resp.total_pasos_ia);
       navigate(`#/evaluaciones/${s.evId}/resultado`);
     } catch (err) {
+      await paintEvalForm(capacidades);
       const banner = document.getElementById("eval-banner");
       banner.innerHTML = `<div class="banner banner-error" style="margin-bottom:20px;">${esc(err.message)}</div>`;
-      btn.disabled = false;
-      btn.innerHTML = "Finalizar evaluación";
     }
   });
 }
@@ -1777,9 +1823,10 @@ function bindPonderacionPanelEvents(evId, detalle) {
       s.error = null;
       renderResultado(evId);
       try {
-        await api("POST", `/evaluaciones/${evId}/ajustar-pesos`, {
+        const resp = await api("POST", `/evaluaciones/${evId}/ajustar-pesos`, {
           ajustes: { [s.factor]: { nivel: s.nivel, justificacion: s.justificacion } },
         });
+        await esperarProcesamientoIA(evId, resp.total_pasos_ia);
         ajustePesoState.factor = null;
         ajustePesoState.nivel = null;
         ajustePesoState.justificacion = "";
