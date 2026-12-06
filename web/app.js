@@ -206,6 +206,25 @@ function icon(name, size, strokeWidth) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ""}</svg>`;
 }
 
+// Logo del sistema: dos "marcos" (encuadres) superpuestos con un check en el
+// de adelante — compara varios marcos de gestión de datos y valida el
+// recomendado, que es justamente lo que hace la herramienta.
+function logoMarcos(size) {
+  size = size || 32;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="logoMarcosGrad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+        <stop offset="0" style="stop-color:var(--color-accent)"></stop>
+        <stop offset="1" style="stop-color:var(--color-accent-2)"></stop>
+      </linearGradient>
+    </defs>
+    <rect width="32" height="32" rx="9" fill="url(#logoMarcosGrad)"></rect>
+    <rect x="6.5" y="6.5" width="14" height="14" rx="3.5" stroke="#fff" stroke-opacity="0.5" stroke-width="2"></rect>
+    <rect x="11.5" y="11.5" width="14" height="14" rx="3.5" stroke="#fff" stroke-width="2"></rect>
+    <path d="M15 18.7l2.1 2.1 4.2-4.6" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+  </svg>`;
+}
+
 // ---------------------------------------------------------------------------
 // Utilidades de render
 // ---------------------------------------------------------------------------
@@ -385,7 +404,7 @@ async function sidebarHtml(activeKey) {
   return `
     <aside style="width:272px; flex:none; padding:26px 18px 22px; display:flex; flex-direction:column; gap:28px; background:var(--color-surface); border-radius:0 34px 34px 0;">
       <div style="display:flex; align-items:center; gap:11px; padding-inline:8px;">
-        <div style="width:32px; height:32px; border-radius:50%; background:var(--color-accent);"></div>
+        ${logoMarcos(32)}
         <span style="font-family:var(--font-heading); font-size:17px; line-height:1.1;">Marcos de datos</span>
       </div>
       <nav class="side-nav" style="display:flex; flex-direction:column; gap:4px;">
@@ -494,7 +513,7 @@ function renderLogin() {
         <div style="position:absolute; width:520px; height:520px; border-radius:50%; background:color-mix(in srgb, #fff 8%, transparent); right:-180px; top:-160px;"></div>
         <div style="position:absolute; width:260px; height:260px; border-radius:50%; background:color-mix(in srgb, var(--color-accent) 26%, transparent); left:-90px; bottom:40px;"></div>
         <div style="position:relative; display:flex; align-items:center; gap:12px;">
-          <div style="width:34px; height:34px; border-radius:50%; background:var(--color-accent);"></div>
+          ${logoMarcos(34)}
           <span style="font-family:var(--font-heading); font-size:19px;">Marcos de datos</span>
         </div>
         <div style="position:relative; max-width:520px;">
