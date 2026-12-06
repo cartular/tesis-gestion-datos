@@ -707,12 +707,31 @@ class AjustesPesosIn(BaseModel):
     ajustes: dict[str, AjusteFactorIn]
 
 
+_MENSAJES_VALIDACION = {
+    "missing": "este campo es obligatorio",
+    "string_too_short": "no puede estar vacío",
+}
+
+
+def _mensaje_validacion(exc: ValidationError) -> str:
+    """Mensaje legible en español a partir de un ValidationError de pydantic,
+    en vez del volcado crudo (que incluye un link a errors.pydantic.dev)."""
+    partes = []
+    for err in exc.errors():
+        campo = ".".join(str(p) for p in err["loc"]) or "valor"
+        detalle = _MENSAJES_VALIDACION.get(err["type"], err["msg"])
+        partes.append(f"{campo}: {detalle}")
+    return "; ".join(partes) or "datos inválidos"
+
+
 async def _body(request: Request, modelo):
     try:
         data = await request.json()
         return modelo(**data), None
-    except (json.JSONDecodeError, ValidationError) as exc:
-        return None, JSONResponse({"error": str(exc)}, status_code=422)
+    except json.JSONDecodeError:
+        return None, JSONResponse({"error": "el cuerpo de la solicitud no es JSON válido"}, status_code=422)
+    except ValidationError as exc:
+        return None, JSONResponse({"error": _mensaje_validacion(exc)}, status_code=422)
 
 
 # ---------------------------------------------------------------------------

@@ -1885,6 +1885,11 @@ function bindPonderacionPanelEvents(evId, detalle, opciones) {
     btnGuardar.addEventListener("click", async () => {
       const ta = document.getElementById("ajuste-justificacion");
       s.justificacion = ta ? ta.value : s.justificacion;
+      if (!s.justificacion || !s.justificacion.trim()) {
+        s.error = "La justificación es obligatoria: contá qué información del relevamiento no contemplan las reglas.";
+        repintar();
+        return;
+      }
       s.guardando = true;
       s.error = null;
       repintar();

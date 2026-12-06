@@ -592,6 +592,21 @@ def test_ajustar_pesos_funcional_no_puede_bajar_de_2(client, auth_headers):
     assert r.status_code == 422
 
 
+def test_ajustar_pesos_sin_justificacion_da_mensaje_legible(client, auth_headers):
+    org = client.post("/organizaciones", json=_payload_organizacion(nombre="Entidad Mensaje Validacion Legible"), headers=auth_headers).json()
+    resultado = _completar_y_finalizar(client, auth_headers, org["id"])
+    ev_id = resultado["id"]
+    r = client.post(
+        f"/evaluaciones/{ev_id}/ajustar-pesos",
+        json={"ajustes": {"normativa": {"nivel": 2, "justificacion": ""}}},
+        headers=auth_headers,
+    )
+    assert r.status_code == 422
+    mensaje = r.json()["error"]
+    assert "pydantic.dev" not in mensaje  # no el volcado crudo de pydantic
+    assert "justificacion" in mensaje
+
+
 def test_ajustar_pesos_cambia_nivel_y_conserva_trazabilidad(client, auth_headers):
     payload = _payload_organizacion(
         nombre="Org Ajuste Trazable",
