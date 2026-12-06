@@ -155,7 +155,7 @@ cambios) solo requiere repetir el paso 7. Las migraciones de Alembic se
 aplican automáticamente en cada arranque del contenedor (ver
 `docker-entrypoint.sh`), así que no hace falta correrlas a mano.
 
-El usuario de demostración (`demo@tesis.local` / `Demo123!`, rol ADMIN) se
+El usuario de demostración (`demo@sistema.local` / `Demo123!`, rol ADMIN) se
 crea solo la primera vez que arranca el servidor. Como la URL va a ser
 pública, conviene cambiarle la contraseña (o crear tu propio usuario admin y
 desactivar el de demo) antes de compartir el enlace ampliamente.

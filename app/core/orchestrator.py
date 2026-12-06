@@ -77,7 +77,9 @@ def procesar_evaluacion(
         f"La ponderación de los factores de adecuación para {organizacion.nombre} se determinó "
         "aplicando siempre el mismo procedimiento de tres pasos (nivel neutro, ajuste por regla "
         f"documentada, normalización). Los pesos finales son: {resumen_pesos}. Los factores "
-        f"ajustados por el consultor respecto del nivel de regla son: {resumen_ajustados}."
+        f"ajustados por el consultor respecto del nivel de regla son: {resumen_ajustados}. "
+        "Redactá en español, en 2-3 oraciones breves, una explicación de esta ponderación "
+        "para quien va a leer el resultado, sin repetir la lista de pesos tal cual."
     )
     explicacion_pesos = llm_client.generar_texto(prompt_pesos, {"organizacion": organizacion.nombre})
 

@@ -231,6 +231,11 @@ class AnthropicLLMClient(LLMClient):
         respuesta = self._client.messages.create(
             model=self._model,
             max_tokens=1024,
+            system=(
+                "Respondé siempre en español, en prosa corrida, sin usar markdown "
+                "(nada de encabezados, listas, tablas ni negritas) y sin agregar "
+                "comentarios sobre el pedido en sí: solo el texto que se te pide."
+            ),
             messages=[{"role": "user", "content": prompt}],
         )
         return "".join(block.text for block in respuesta.content if getattr(block, "text", None))
