@@ -20,6 +20,10 @@ import os
 import re
 from contextlib import asynccontextmanager
 
+from dotenv import load_dotenv
+
+load_dotenv()  # lee .env si existe (ANTHROPIC_API_KEY, etc.); no pisa variables ya seteadas en el entorno
+
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from pathlib import Path
 
