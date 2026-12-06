@@ -49,10 +49,12 @@ def generar_roadmap(
 
         nombre_capacidad = capacidad.nombre if capacidad else brecha.capacidad_id
         prompt = (
-            f"Redactá en una oración, en español, una acción concreta de mejora para "
-            f"fortalecer la capacidad '{nombre_capacidad}' (brecha={brecha.valor}, "
-            f"de nivel {brecha.estado_actual} a {brecha.estado_objetivo}), tomando como "
-            f"referencia las prácticas de {marco_ref_nombre}."
+            f"La capacidad '{nombre_capacidad}' tiene una brecha de nivel {brecha.estado_actual} "
+            f"a {brecha.estado_objetivo} y se va a fortalecer tomando como referencia las "
+            f"prácticas de {marco_ref_nombre}. Redactá en español, en 3 a 5 oraciones, qué implica "
+            "concretamente esa mejora: qué se define, qué se implementa o qué se empieza a medir, "
+            f"en términos prácticos y específicos de {marco_ref_nombre} (no una frase genérica "
+            "de título como 'fortalecer la capacidad X')."
         )
         descripcion = llm_client.generar_texto(prompt, {"capacidad": nombre_capacidad})
 

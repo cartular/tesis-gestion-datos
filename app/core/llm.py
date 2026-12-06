@@ -66,9 +66,9 @@ _RE_RECOMENDACION_INDIVIDUAL = re.compile(
     r"El marco (?P<nombre>.+?) obtuvo el mayor nivel de adecuación \(NA=(?P<na>[\d.]+)\)"
 )
 _RE_ACCION_ROADMAP = re.compile(
-    r"fortalecer la capacidad '(?P<cap>.+?)' \(brecha=(?P<brecha>\d+), de nivel "
-    r"(?P<ea>\d+) a (?P<eo>\d+)\), tomando como referencia las prácticas de "
-    r"(?P<marco>.+?)\."
+    r"La capacidad '(?P<cap>.+?)' tiene una brecha de nivel (?P<ea>\d+) "
+    r"a (?P<eo>\d+) y se va a fortalecer tomando como referencia las "
+    r"prácticas de (?P<marco>.+?)\."
 )
 _RE_EXPLICACION_PESOS = re.compile(
     r"La ponderación de los factores de adecuación para (?P<org>.+?) se determinó aplicando "
@@ -126,9 +126,11 @@ def _texto_de_ejemplo(prompt: str) -> str | None:
     m = _RE_ACCION_ROADMAP.search(prompt)
     if m:
         return (
-            f"Diseñar e implementar, con base en las prácticas de {m['marco']}, "
-            f"un plan de mejora para «{m['cap']}» que eleve su nivel de "
-            f"{m['ea']} a {m['eo']} (brecha actual: {m['brecha']})."
+            f"Tomando como referencia las prácticas de {m['marco']}, se recomienda definir roles "
+            f"y responsabilidades específicos para «{m['cap']}», documentar los procedimientos "
+            "que hoy son informales y establecer al menos un indicador de seguimiento regular. "
+            f"Esto permite elevar la capacidad del nivel {m['ea']} al nivel {m['eo']} de forma "
+            "verificable, en vez de depender de prácticas ad hoc no documentadas."
         )
 
     m = _RE_EXPLICACION_PESOS.search(prompt)

@@ -1971,8 +1971,11 @@ async function renderResultado(evId) {
                     <div style="display:flex; gap:10px; align-items:flex-start; font-size:13px; line-height:1.4;">
                       <span style="width:6px; height:6px; margin-top:7px; flex:none; border-radius:50%; background:var(--color-accent-2-600);"></span>
                       <div>
-                        <div>${esc(a.titulo)}</div>
-                        <div class="text-muted" style="font-size:12px;">${esc(a.marco_referencia)}</div>
+                        <div style="display:flex; align-items:center; gap:8px;">
+                          <strong>${esc(a.titulo)}</strong>
+                          <span class="tag tag-accent-2" style="flex:none;">${esc(a.marco_referencia)}</span>
+                        </div>
+                        ${a.descripcion ? `<p class="text-muted" style="font-size:12.5px; margin:4px 0 0;">${esc(a.descripcion)}</p>` : ""}
                       </div>
                     </div>`
                     )
