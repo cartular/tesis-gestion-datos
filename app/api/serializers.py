@@ -154,6 +154,7 @@ def evaluacion_a_dict(ev: Evaluacion, total_capacidades: int = 0) -> dict:
     return {
         "id": ev.id,
         "organizacion_id": ev.organizacion_id,
+        "numero": ev.numero,
         "estado": ev.estado.value,
         "estado_label": ev.estado_label,
         "progreso_pct": ev.progreso_pct(total_capacidades) if total_capacidades else None,

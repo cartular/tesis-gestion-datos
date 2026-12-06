@@ -101,6 +101,8 @@ class EvaluacionORM(Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     organizacion_id: Mapped[str] = mapped_column(ForeignKey("organizaciones.id"), index=True)
+    # Número secuencial dentro de la organización (1, 2, 3…); ver Evaluacion.numero.
+    numero: Mapped[int] = mapped_column(Integer, default=0)
     estado: Mapped[str] = mapped_column(String(32), index=True, default="registro_informacion")
     # Estructuras ricas y anidadas (resultado consolidado, contexto) se
     # guardan como JSON: son productos de un cálculo ya validado por sus

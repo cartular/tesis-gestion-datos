@@ -533,7 +533,7 @@ async function renderMenu() {
     .sort((a, b) => new Date(b.actualizado_en || b.creado_en) - new Date(a.actualizado_en || a.creado_en))
     .slice(0, 3)
     .map((e) => ({
-      titulo: `${esc(e.organizacion_nombre || "Evaluación")} — ${esc(e.estado_label)}`,
+      titulo: `${esc(e.organizacion_nombre || "Evaluación")} · Evaluación ${e.numero || "—"} — ${esc(e.estado_label)}`,
       detalle: `Progreso: ${e.progreso_pct ?? 0}%`,
       fecha: fmtFecha(e.actualizado_en || e.creado_en),
       href: e.resultado ? `#/evaluaciones/${e.id}/resultado` : `#/evaluaciones/${e.id}`,
@@ -1345,7 +1345,7 @@ async function renderPerfil(orgId) {
                         return `
                 <div class="row-card" style="display:flex; align-items:center; gap:18px; padding:14px 18px; border-radius:22px; background:var(--color-bg);">
                   <div style="flex:1;">
-                    <div style="font-size:14px; font-weight:600;">Evaluación ${esc(e.id)}</div>
+                    <div style="font-size:14px; font-weight:600;">Evaluación ${e.numero || "—"}</div>
                     <div class="text-muted" style="font-size:12px;">Creada el ${fmtFecha(e.creado_en)} · ${e.progreso_pct ?? 0}% completado</div>
                   </div>
                   <span class="tag ${estadoTagClase(e.estado_label)}">${esc(e.estado_label)}</span>
@@ -1523,7 +1523,7 @@ async function renderEvaluaciones(filtros) {
                   return `
           <div class="row-card card elev-sm" style="flex-direction:row; align-items:center; gap:20px; padding:20px 26px;">
             <div style="flex:1; min-width:0;">
-              <div style="font-family:var(--font-heading); font-size:16px;">${esc(e.organizacion_nombre || "—")}</div>
+              <div style="font-family:var(--font-heading); font-size:16px;">${esc(e.organizacion_nombre || "—")} · Evaluación ${e.numero || "—"}</div>
               <div class="text-muted" style="font-size:12px;">Progreso: ${e.progreso_pct ?? 0}% · última modificación: ${fmtFecha(e.actualizado_en || e.creado_en)}</div>
             </div>
             <span class="tag ${estadoTagClase(e.estado_label)}">${esc(e.estado_label)}</span>
@@ -1600,7 +1600,7 @@ async function renderEvalForm(evId) {
   capacidades.forEach((c) => {
     niveles[c.id] = { actual: respuestasPorCap[c.id] ?? null, objetivo: objetivosPorCap[c.id] ?? null };
   });
-  Object.assign(evalFormState, { evId, niveles, org, guardando: false, guardadoOk: true });
+  Object.assign(evalFormState, { evId, numero: ev.numero, niveles, org, guardando: false, guardadoOk: true });
 
   await paintEvalForm(capacidades);
 }
@@ -1664,7 +1664,7 @@ async function paintEvalForm(capacidades) {
       <div style="display:flex; align-items:flex-end; justify-content:space-between; gap:24px; margin-bottom:8px;">
         <div>
           <h1 style="font-size:38px; margin-bottom:6px;">Diagnóstico de capacidades</h1>
-          <p class="text-muted" style="font-size:15px; margin:0;">${esc(s.org.nombre)} · evaluación ${esc(s.evId)}</p>
+          <p class="text-muted" style="font-size:15px; margin:0;">${esc(s.org.nombre)} · evaluación ${s.numero || "—"}</p>
         </div>
         <div style="display:flex; align-items:center; gap:14px;">
           <span class="tag tag-accent-2" id="eval-guardado-tag">Guardado automático</span>
@@ -1874,7 +1874,7 @@ async function renderPonderacionPendiente(evId) {
         <h1 style="font-size:36px; margin:0;">Ponderación de factores</h1>
         <span class="tag ${estadoTagClase(ev.estado_label)}">${esc(ev.estado_label)}</span>
       </div>
-      <p class="text-muted" style="font-size:15px; margin-bottom:28px;">${esc(org.nombre)} · evaluación ${esc(ev.id)}. Revisá o ajustá el nivel de cada factor antes de generar la evaluación final — esta sí usa el componente de IA y puede tardar varios minutos.</p>
+      <p class="text-muted" style="font-size:15px; margin-bottom:28px;">${esc(org.nombre)} · evaluación ${ev.numero || "—"}. Revisá o ajustá el nivel de cada factor antes de generar la evaluación final — esta sí usa el componente de IA y puede tardar varios minutos.</p>
       <div class="card elev-sm" style="padding:28px;">
         ${renderPonderacionPanel(ev, ev.pesos_pendientes, ev.detalle_pesos_pendiente, "Guardar ajuste")}
       </div>
@@ -1937,7 +1937,7 @@ async function renderResultado(evId) {
         <h1 style="font-size:38px; margin:0;">Resultado consolidado</h1>
         <span class="tag ${estadoTagClase(ev.estado_label)}">${esc(ev.estado_label)}</span>
       </div>
-      <p class="text-muted" style="font-size:15px; margin-bottom:34px;">${esc(org.nombre)} · evaluación ${esc(ev.id)} · procesada el ${fmtFecha(ev.procesado_en)}</p>
+      <p class="text-muted" style="font-size:15px; margin-bottom:34px;">${esc(org.nombre)} · evaluación ${ev.numero || "—"} · procesada el ${fmtFecha(ev.procesado_en)}</p>
 
       <div style="padding:40px; border-radius:40px; background:var(--color-accent-2-800); color:var(--color-neutral-100); margin-bottom:26px; position:relative; overflow:hidden;">
         <div style="position:relative; display:grid; grid-template-columns:1.5fr 1fr; gap:40px; align-items:center;">

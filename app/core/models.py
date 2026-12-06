@@ -511,6 +511,10 @@ class ResultadoConsolidado:
 class Evaluacion:
     organizacion_id: str
     id: str = field(default_factory=_new_id)
+    # Número secuencial de la evaluación dentro de su organización (1, 2, 3…),
+    # asignado al crearla (ver SQLStore.crear_evaluacion). Es lo que se
+    # muestra al usuario; el id sigue existiendo para la API y las URLs.
+    numero: int = 0
     estado: EstadoEvaluacion = EstadoEvaluacion.REGISTRO_INFORMACION
     respuestas: list[RespuestaRelevamiento] = field(default_factory=list)
     objetivos: list[ObjetivoMejora] = field(default_factory=list)

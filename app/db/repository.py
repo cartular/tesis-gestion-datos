@@ -17,7 +17,7 @@ import re
 import unicodedata
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.configuracion import umbrales_por_defecto
@@ -299,6 +299,7 @@ def _evaluacion_de_orm(row: EvaluacionORM) -> Evaluacion:
     return Evaluacion(
         id=row.id,
         organizacion_id=row.organizacion_id,
+        numero=row.numero,
         estado=EstadoEvaluacion(row.estado),
         respuestas=[
             RespuestaRelevamiento(
@@ -513,9 +514,13 @@ class SQLStore:
     # --- Evaluaciones --------------------------------------------------------
     def crear_evaluacion(self, ev: Evaluacion) -> Evaluacion:
         with self._session() as s:
+            numero_anterior = s.execute(
+                select(func.count(EvaluacionORM.id)).where(EvaluacionORM.organizacion_id == ev.organizacion_id)
+            ).scalar_one()
             row = EvaluacionORM(
                 id=ev.id,
                 organizacion_id=ev.organizacion_id,
+                numero=numero_anterior + 1,
                 estado=ev.estado.value,
                 resultado_json=_resultado_a_json(ev.resultado),
                 contexto_json=json.dumps(ev.contexto) if ev.contexto else None,

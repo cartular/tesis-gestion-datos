@@ -649,6 +649,31 @@ def test_no_se_puede_ajustar_pesos_de_evaluacion_sin_procesar(client, auth_heade
     assert r.status_code == 409
 
 
+def test_numero_de_evaluacion_es_secuencial_por_organizacion(client, auth_headers):
+    org_a = client.post("/organizaciones", json=_payload_organizacion(nombre="Org Numeracion A"), headers=auth_headers).json()
+    org_b = client.post("/organizaciones", json=_payload_organizacion(nombre="Org Numeracion B"), headers=auth_headers).json()
+
+    ev_a1 = client.post("/evaluaciones", json={"organizacion_id": org_a["id"]}, headers=auth_headers).json()
+    assert ev_a1["numero"] == 1
+
+    ev_b1 = client.post("/evaluaciones", json={"organizacion_id": org_b["id"]}, headers=auth_headers).json()
+    assert ev_b1["numero"] == 1  # numeración independiente por organización
+
+    # Para poder crear una segunda evaluación en "Org Numeracion A" hay que
+    # dejar la primera finalizada (no se permiten dos evaluaciones activas).
+    capacidades = client.get("/capacidades", headers=auth_headers).json()
+    respuestas = [{"capacidad_id": c["id"], "nivel_actual": 1} for c in capacidades]
+    objetivos = [{"capacidad_id": c["id"], "nivel_objetivo": 4} for c in capacidades]
+    client.patch(
+        f"/evaluaciones/{ev_a1['id']}/respuestas", json={"respuestas": respuestas, "objetivos": objetivos}, headers=auth_headers
+    )
+    client.post(f"/evaluaciones/{ev_a1['id']}/calcular-pesos", headers=auth_headers)
+    client.post(f"/evaluaciones/{ev_a1['id']}/finalizar", headers=auth_headers)
+
+    ev_a2 = client.post("/evaluaciones", json={"organizacion_id": org_a["id"]}, headers=auth_headers).json()
+    assert ev_a2["numero"] == 2
+
+
 # --- Umbrales de configuración (apartado 4.8.3 / Anexo B.9) ------------------
 
 def test_listar_umbrales(client, auth_headers):
