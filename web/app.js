@@ -1803,6 +1803,22 @@ function bindEvalFormEvents(capacidades) {
 
 const FACTOR_LABELS = { funcional: "Funcional", organizacional: "Organizacional", tecnica: "Técnica", normativa: "Normativa", viabilidad: "Viabilidad" };
 
+// Redondea los pesos a enteros de presentación (%) garantizando que la suma
+// dé siempre 100 (método del resto mayor), en vez de redondear cada uno por
+// separado (que puede dar 99 o 101 aunque la suma de los pesos sea 1).
+function pesosAPorcentajesEnteros(pesos) {
+  const piso = {};
+  let sumaPiso = 0;
+  Object.entries(pesos).forEach(([factor, peso]) => {
+    piso[factor] = Math.floor(peso * 100);
+    sumaPiso += piso[factor];
+  });
+  const faltan = 100 - sumaPiso;
+  const porResto = Object.keys(pesos).sort((a, b) => (pesos[b] * 100 - piso[b]) - (pesos[a] * 100 - piso[a]));
+  for (let i = 0; i < faltan; i++) piso[porResto[i]] += 1;
+  return piso;
+}
+
 const ajustePesoState = { factor: null, nivel: null, justificacion: "", guardando: false, error: null };
 
 function renderPonderacionPanel(ev, pesos, detalle, labelGuardar) {
@@ -1815,7 +1831,9 @@ function renderPonderacionPanel(ev, pesos, detalle, labelGuardar) {
     <p class="text-muted" style="font-size:13px; margin:0 0 14px;">Calculada con un procedimiento de tres pasos (nivel neutro, ajuste por regla, normalización). El consultor puede ajustar el nivel de un factor — nunca el peso de manera directa — cuando disponga de información que las reglas no contemplan, dejando constancia de la justificación.</p>
     ${ev.resultado && ev.resultado.explicacion_pesos ? `<p style="font-size:12.5px; background:var(--color-bg); border-radius:14px; padding:12px 16px; margin:0 0 14px;">${esc(ev.resultado.explicacion_pesos)}</p>` : ""}
     <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:14px;">
-      ${Object.entries(pesos)
+      ${(() => {
+        const pct = pesosAPorcentajesEnteros(pesos);
+        return Object.entries(pesos)
         .map(([factor, peso]) => {
           const d = (detalle && detalle[factor]) || {};
           const enEdicion = s.factor === factor;
@@ -1827,7 +1845,7 @@ function renderPonderacionPanel(ev, pesos, detalle, labelGuardar) {
             ${puedeAjustar ? `<div style="margin-top:6px;"><button class="btn btn-ghost" type="button" data-ajustar-factor="${esc(factor)}" style="font-size:12px; padding-inline:0;">${enEdicion ? "Cancelar" : "Ajustar nivel"}</button></div>` : ""}
             <div style="display:flex; align-items:center; gap:10px; margin-top:8px;">
               <div style="flex:1; height:8px; border-radius:999px; background:var(--color-neutral-200); overflow:hidden;"><div style="height:100%; width:${peso * 100}%; background:var(--color-accent);"></div></div>
-              <span style="width:40px; text-align:right; flex:none; font-size:12px; font-family:var(--font-heading);">${Math.round(peso * 100)}%</span>
+              <span style="width:40px; text-align:right; flex:none; font-size:12px; font-family:var(--font-heading);">${pct[factor]}%</span>
             </div>
             <p class="text-muted" style="font-size:11.5px; margin:8px 0 0;">${esc(d.dato || "")}: ${esc(d.regla || "")}${d.parcial ? " (sustento parcial: dato no relevado)" : ""}</p>
             ${d.ajustado ? `<p style="font-size:11.5px; margin:6px 0 0; color:var(--color-accent-700);">Ajustado por el consultor desde el nivel de regla (${d.nivel_regla}). Justificación: ${esc(d.justificacion_consultor || "")}</p>` : ""}
@@ -1846,7 +1864,8 @@ function renderPonderacionPanel(ev, pesos, detalle, labelGuardar) {
             }
           </div>`;
         })
-        .join("")}
+        .join("");
+      })()}
     </div>
   </div>`;
 }
@@ -1974,6 +1993,10 @@ async function renderResultado(evId) {
   const ev = await api("GET", `/evaluaciones/${evId}`);
   const org = await api("GET", `/organizaciones/${ev.organizacion_id}`);
 
+  if (ev.estado === "observado_reproceso") {
+    navigate(`#/evaluaciones/${evId}`);
+    return;
+  }
   if (!ev.resultado) {
     navigate(ev.estado === "ponderacion_pendiente" ? `#/evaluaciones/${evId}/ponderacion` : `#/evaluaciones/${evId}`);
     return;

@@ -16,6 +16,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 from app.core.engine import FACTOR_LABELS
 from app.core.models import Evaluacion, Organizacion
+from app.core.weighting import pesos_a_porcentajes_enteros
 from app.data.capacidades import CAPACIDADES
 
 _NOMBRE_CAPACIDAD = {c.id: c.nombre for c in CAPACIDADES}
@@ -98,13 +99,14 @@ def generar_pdf_evaluacion(evaluacion: Evaluacion, organizacion: Organizacion) -
     cuerpo.append(_tabla(["Marco", "Nivel de adecuación (NA)"], filas_ranking, [10 * cm, 6 * cm]))
 
     cuerpo.append(Paragraph("Ponderación de factores de adecuación", hoja["H2Reporte"]))
+    pesos_pct = pesos_a_porcentajes_enteros({f: (d.get("peso") or 0) for f, d in (r.detalle_pesos or {}).items()})
     filas_pesos = []
     for factor, detalle in (r.detalle_pesos or {}).items():
         filas_pesos.append(
             [
                 FACTOR_LABELS.get(factor, factor),
                 f"Nivel {detalle.get('nivel_final', '—')}",
-                f"{round((detalle.get('peso') or 0) * 100)} %",
+                f"{pesos_pct[factor]} %",
             ]
         )
     cuerpo.append(_tabla(["Factor", "Nivel", "Peso"], filas_pesos, [8 * cm, 4 * cm, 4 * cm]))

@@ -503,6 +503,21 @@ def test_calcular_pesos_no_usa_ia_y_queda_pendiente(client, auth_headers):
     assert data["detalle_pesos_pendiente"]["normativa"]["nivel_final"] == 3  # organismo de control audita
 
 
+def test_pesos_a_porcentajes_enteros_siempre_suma_100():
+    from app.core.weighting import pesos_a_porcentajes_enteros
+
+    pesos = {
+        "funcional": 0.1797752808988764,
+        "organizacional": 0.0898876404494382,
+        "tecnica": 0.1797752808988764,
+        "normativa": 0.2752808988764045,
+        "viabilidad": 0.2752808988764045,
+    }
+    assert sum(round(p * 100) for p in pesos.values()) != 100  # redondeo individual: no da 100
+    pct = pesos_a_porcentajes_enteros(pesos)
+    assert sum(pct.values()) == 100
+
+
 def test_ajustar_pesos_pendiente_recalcula_sin_procesar(client, auth_headers):
     org = client.post(
         "/organizaciones",

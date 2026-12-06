@@ -26,7 +26,7 @@ from app.core.models import (
     ResultadoConsolidado,
 )
 from app.core.roadmap import generar_roadmap
-from app.core.weighting import calcular_pesos
+from app.core.weighting import calcular_pesos, pesos_a_porcentajes_enteros
 from datetime import datetime
 
 
@@ -98,9 +98,8 @@ def procesar_evaluacion(
     recomendacion = construir_recomendacion(ranking, llm_client, organizacion, umbrales["umbral_proximidad"])
     roadmap = generar_roadmap(brechas_prioritarias, recomendacion, llm_client)
 
-    resumen_pesos = ", ".join(
-        f"{FACTOR_LABELS[f]} {round(pesos[f] * 100)} %" for f in FACTORES_ADECUACION
-    )
+    pesos_pct = pesos_a_porcentajes_enteros(pesos)
+    resumen_pesos = ", ".join(f"{FACTOR_LABELS[f]} {pesos_pct[f]} %" for f in FACTORES_ADECUACION)
     factores_ajustados = [FACTOR_LABELS[f] for f in FACTORES_ADECUACION if detalle[f].ajustado]
     resumen_ajustados = ", ".join(factores_ajustados) if factores_ajustados else "ninguno"
     prompt_pesos = (

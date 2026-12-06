@@ -239,3 +239,16 @@ def calcular_pesos(
     detalle = pesos_desde_niveles(detalle)
     pesos = {factor: d.peso for factor, d in detalle.items()}
     return pesos, detalle
+
+
+def pesos_a_porcentajes_enteros(pesos: dict[str, float]) -> dict[str, int]:
+    """Redondea los pesos a enteros de presentación (%) garantizando que la
+    suma dé siempre 100 (método del resto mayor), en vez de redondear cada
+    uno por separado: eso puede dar 99 o 101 por efecto del redondeo
+    individual, aunque Σ pesos = 1 exactamente."""
+    piso = {factor: int(peso * 100) for factor, peso in pesos.items()}
+    faltan = 100 - sum(piso.values())
+    por_resto = sorted(pesos.keys(), key=lambda f: (pesos[f] * 100) - piso[f], reverse=True)
+    for factor in por_resto[:faltan]:
+        piso[factor] += 1
+    return piso
