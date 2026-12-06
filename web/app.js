@@ -405,7 +405,7 @@ async function sidebarHtml(activeKey) {
     <aside style="width:272px; flex:none; padding:26px 18px 22px; display:flex; flex-direction:column; gap:28px; background:var(--color-surface); border-radius:0 34px 34px 0;">
       <div style="display:flex; align-items:center; gap:11px; padding-inline:8px;">
         ${logoMarcos(32)}
-        <span style="font-family:var(--font-heading); font-size:17px; line-height:1.1;">Marcos de datos</span>
+        <span style="font-family:var(--font-heading); font-size:17px; line-height:1.1;">GDP</span>
       </div>
       <nav class="side-nav" style="display:flex; flex-direction:column; gap:4px;">
         ${NAV_ITEMS.map(
@@ -514,7 +514,7 @@ function renderLogin() {
         <div style="position:absolute; width:260px; height:260px; border-radius:50%; background:color-mix(in srgb, var(--color-accent) 26%, transparent); left:-90px; bottom:40px;"></div>
         <div style="position:relative; display:flex; align-items:center; gap:12px;">
           ${logoMarcos(34)}
-          <span style="font-family:var(--font-heading); font-size:19px;">Marcos de datos</span>
+          <span style="font-family:var(--font-heading); font-size:19px;">GDP</span>
         </div>
         <div style="position:relative; max-width:520px;">
           <h1 style="font-size:48px; color:var(--color-neutral-100); margin-bottom:20px;">Apoyo a la decisión en la selección de marcos de gestión de datos</h1>
