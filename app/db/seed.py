@@ -55,6 +55,13 @@ _RELEVAMIENTO_DEMO = {
 
 
 def seed_usuario_demo() -> None:
+    # En producción (Fly u otro despliegue real) conviene desactivar esto:
+    # el email y la contraseña de este usuario quedan fijos en el código
+    # fuente, así que cualquiera con acceso al repo los conoce. Seteá la
+    # variable de entorno DISABLE_DEMO_SEED=true ahí (nunca en local, donde
+    # no molesta y sirve para entrar sin crear un usuario a mano).
+    if os.environ.get("DISABLE_DEMO_SEED", "").lower() in ("1", "true", "yes"):
+        return
     if store.obtener_usuario_por_email(DEMO_EMAIL) is not None:
         return
     store.crear_usuario(

@@ -540,9 +540,6 @@ function renderLogin() {
             <div id="login-error"></div>
             <button class="btn btn-primary btn-block" style="min-height:46px; font-size:15px;" type="submit" id="btn-login">Ingresar</button>
           </form>
-          <div style="margin-top:34px; padding:16px 18px; border-radius:22px; background:var(--color-accent-100); font-size:13px; color:var(--color-accent-800);">
-            Entorno de demostración: <strong>demo@sistema.local</strong> · contraseña <strong>Demo123!</strong>
-          </div>
         </div>
       </div>
     </div>`;
