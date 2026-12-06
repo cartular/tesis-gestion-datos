@@ -157,6 +157,9 @@ const ICONS = {
   buscar: '<circle cx="11" cy="11" r="7"></circle><path d="M21 21l-4-4"></path>',
   plus: '<path d="M12 5v14M5 12h14"></path>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="M16 17l5-5-5-5M21 12H9"></path>',
+  check: '<path d="M20 6 9 17l-5-5"></path>',
+  reprocesar: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path><path d="M3 21v-5h5"></path>',
+  cerrar: '<path d="M18 6 6 18"></path><path d="M6 6l12 12"></path>',
 };
 function icon(name, size, strokeWidth) {
   size = size || 18;
@@ -1750,16 +1753,16 @@ function renderPonderacionPanel(ev, pesos, detalle, labelGuardar) {
   if (!pesos) return "";
   const puedeAjustar = ["ponderacion_pendiente", "pendiente_validacion", "observado_reproceso"].includes(ev.estado);
   const s = ajustePesoState;
-  return `<div style="margin-top:18px;">
-    <h5 style="margin-bottom:4px;">Ponderación de factores de adecuación</h5>
-    <p class="text-muted" style="font-size:12px; margin:0 0 14px;">Calculada con un procedimiento de tres pasos (nivel neutro, ajuste por regla, normalización). El consultor puede ajustar el nivel de un factor — nunca el peso de manera directa — cuando disponga de información que las reglas no contemplan, dejando constancia de la justificación.</p>
+  return `<div>
+    <h4 style="margin-bottom:4px;">Ponderación de factores de adecuación</h4>
+    <p class="text-muted" style="font-size:13px; margin:0 0 14px;">Calculada con un procedimiento de tres pasos (nivel neutro, ajuste por regla, normalización). El consultor puede ajustar el nivel de un factor — nunca el peso de manera directa — cuando disponga de información que las reglas no contemplan, dejando constancia de la justificación.</p>
     ${ev.resultado && ev.resultado.explicacion_pesos ? `<p style="font-size:12.5px; background:var(--color-bg); border-radius:14px; padding:12px 16px; margin:0 0 14px;">${esc(ev.resultado.explicacion_pesos)}</p>` : ""}
-    <div style="display:flex; flex-direction:column; gap:10px;">
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:14px;">
       ${Object.entries(pesos)
         .map(([factor, peso]) => {
           const d = (detalle && detalle[factor]) || {};
           const enEdicion = s.factor === factor;
-          return `<div style="border-radius:18px; background:var(--color-bg); padding:14px 16px;">
+          return `<div style="${enEdicion ? "grid-column:1 / -1; " : ""}border-radius:18px; background:var(--color-bg); padding:14px 16px;">
             <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
               <span style="font-size:13px; font-family:var(--font-heading); font-weight:600;">${esc(FACTOR_LABELS[factor] || factor)}</span>
               <div style="display:flex; align-items:center; gap:8px; flex:none;">
@@ -1996,8 +1999,11 @@ async function renderResultado(evId) {
                 .join("")}
             </tbody>
           </table>
-          ${renderPonderacionPanel(ev, r.ranking[0] && r.ranking[0].pesos, r.detalle_pesos)}
         </div>
+      </div>
+
+      <div class="card elev-sm" style="padding:28px; margin-bottom:26px;">
+        ${renderPonderacionPanel(ev, r.ranking[0] && r.ranking[0].pesos, r.detalle_pesos)}
       </div>
 
       <div class="card elev-sm" style="padding:28px; margin-bottom:26px;">
@@ -2058,14 +2064,26 @@ async function renderResultado(evId) {
         ${
           puedeValidar
             ? `
-          <div class="field" style="margin-bottom:18px;">
+          <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:14px; margin-bottom:20px;" id="validacion-botones">
+            <button class="btn-decision btn-decision-aprobar" type="button" data-decision="aprobar">
+              <span class="btn-decision-icono">${icon("check", 18)}</span>
+              <span class="btn-decision-titulo">Aprobar resultado</span>
+              <span class="btn-decision-desc">Queda cerrada con este resultado como definitivo.</span>
+            </button>
+            <button class="btn-decision btn-decision-observar" type="button" data-decision="observar">
+              <span class="btn-decision-icono">${icon("reprocesar", 18)}</span>
+              <span class="btn-decision-titulo">Observar y reprocesar</span>
+              <span class="btn-decision-desc">Permite ajustar un factor y generar el resultado de nuevo.</span>
+            </button>
+            <button class="btn-decision btn-decision-rechazar" type="button" data-decision="rechazar">
+              <span class="btn-decision-icono">${icon("cerrar", 18)}</span>
+              <span class="btn-decision-titulo">Rechazar</span>
+              <span class="btn-decision-desc">Descarta este resultado sin aprobarlo.</span>
+            </button>
+          </div>
+          <div class="field">
             <label>Observaciones (opcional)</label>
             <textarea class="input" id="obs-validacion" placeholder="Fundamentación de la decisión, ajustes solicitados o salvedades metodológicas."></textarea>
-          </div>
-          <div style="display:flex; gap:12px;" id="validacion-botones">
-            <button class="btn btn-primary" style="min-height:42px;" data-decision="aprobar">${icon("plus", 0)}Aprobar resultado</button>
-            <button class="btn btn-secondary" style="min-height:42px;" data-decision="observar">Observar y reprocesar</button>
-            <button class="btn btn-ghost btn-danger" style="min-height:42px;" data-decision="rechazar">Rechazar</button>
           </div>`
             : `<div class="banner">Esta evaluación ya fue ${esc((ev.estado_label || "").toLowerCase())}${ev.observaciones_validacion ? ": " + esc(ev.observaciones_validacion) : "."}</div>`
         }
