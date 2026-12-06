@@ -139,11 +139,12 @@ textarea.input { min-height: 90px; resize: vertical; font-family: inherit; }
 .radio .dot { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 1.5px solid var(--color-divider); }
 .radio:hover .dot { border-color: var(--color-accent); }
 .radio input:checked + .dot { border-color: var(--color-accent); background: var(--color-accent); box-shadow: inset 0 0 0 4px var(--color-bg); }
-.seg { display: inline-flex; gap: 3px; background: var(--color-neutral-100); border: 1px solid var(--color-divider); border-radius: var(--radius-md); padding: 3px; }
-.seg-opt { display: inline-flex; flex: 1; align-items: center; justify-content: center; text-align: center; gap: 6px; padding: 7px 12px; font-size: 13px; cursor: pointer; border-radius: 999px; color: color-mix(in srgb, var(--color-text) 65%, transparent); transition: background .15s ease, color .15s ease, box-shadow .15s ease; }
-.seg-opt.is-checked { background: var(--color-accent); color: #fff; box-shadow: var(--shadow-sm); }
-.seg-opt:not(.is-checked):hover { background: color-mix(in srgb, var(--color-text) 6%, transparent); color: var(--color-text); }
-.seg-mini .seg-opt { padding: 5px 11px; font-size: 12px; }
+.seg { display: inline-flex; gap: 5px; background: color-mix(in srgb, var(--color-text) 9%, transparent); border: 1px solid var(--color-divider); border-radius: 999px; padding: 5px; }
+.seg-opt { display: inline-flex; flex: 1; align-items: center; justify-content: center; text-align: center; gap: 6px; padding: 8px 12px; font-size: 13px; font-family: var(--font-heading); cursor: pointer; border-radius: 999px; color: color-mix(in srgb, var(--color-text) 65%, transparent); transition: background .15s ease, color .15s ease, box-shadow .15s ease; }
+.seg-opt.is-checked { background: var(--color-accent); color: #fff; box-shadow: var(--shadow-md); }
+.seg-opt:not(.is-checked):hover { background: color-mix(in srgb, var(--color-surface) 70%, transparent); color: var(--color-text); }
+.seg-mini .seg-opt { padding: 6px 11px; font-size: 12px; }
+.seg-mini { padding: 4px; gap: 4px; }
 .check {
   display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px;
   padding: 8px 14px; border-radius: 999px; border: 1px solid var(--color-divider);
@@ -207,21 +208,24 @@ details[open] > summary::after { transform: rotate(180deg); }
 
 /* — botones de decisión (validación del consultor) — */
 .btn-decision {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
   padding: 18px; border-radius: 22px; border: 1.5px solid var(--color-divider);
   background: var(--color-surface); cursor: pointer; text-align: left; font: inherit;
-  transition: box-shadow .15s ease, transform .15s ease, border-color .15s ease;
+  transition: box-shadow .15s ease, transform .15s ease, border-color .15s ease, background .15s ease;
 }
 .btn-decision:hover:not(:disabled) { box-shadow: var(--shadow-md); transform: translateY(-2px); }
-.btn-decision:disabled { opacity: .55; cursor: not-allowed; }
-.btn-decision-icono { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--color-neutral-100); }
+.btn-decision:disabled { opacity: .55; cursor: not-allowed; transform: none; }
+.btn-decision-icono { width: 38px; height: 38px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--color-neutral-100); }
 .btn-decision-titulo { font-family: var(--font-heading); font-size: 14.5px; }
-.btn-decision-desc { font-size: 12px; color: color-mix(in srgb, var(--color-text) 60%, transparent); }
+.btn-decision-desc { font-size: 12px; line-height: 1.4; color: color-mix(in srgb, var(--color-text) 60%, transparent); }
+.btn-decision-aprobar { border-color: color-mix(in srgb, var(--color-accent-2) 30%, var(--color-divider)); background: var(--color-accent-2-100); }
 .btn-decision-aprobar:hover:not(:disabled) { border-color: var(--color-accent-2); }
-.btn-decision-aprobar .btn-decision-icono { background: var(--color-accent-2-100); color: var(--color-accent-2-800); }
+.btn-decision-aprobar .btn-decision-icono { background: var(--color-surface); color: var(--color-accent-2-800); }
+.btn-decision-observar { border-color: color-mix(in srgb, var(--color-accent) 30%, var(--color-divider)); background: var(--color-accent-100); }
 .btn-decision-observar:hover:not(:disabled) { border-color: var(--color-accent); }
-.btn-decision-observar .btn-decision-icono { background: var(--color-accent-100); color: var(--color-accent-800); }
+.btn-decision-observar .btn-decision-icono { background: var(--color-surface); color: var(--color-accent-800); }
+.btn-decision-rechazar { border-color: color-mix(in srgb, #B3261E 30%, var(--color-divider)); background: #FDEDEC; }
 .btn-decision-rechazar:hover:not(:disabled) { border-color: #B3261E; }
-.btn-decision-rechazar .btn-decision-icono { background: #FDEDEC; color: #B3261E; }
+.btn-decision-rechazar .btn-decision-icono { background: var(--color-surface); color: #B3261E; }
 .skeleton-row { height: 78px; border-radius: 999px; background: linear-gradient(90deg, var(--color-surface) 25%, var(--color-neutral-200) 37%, var(--color-surface) 63%); background-size: 400% 100%; animation: shimmer 1.4s ease infinite; }
 @keyframes shimmer { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }

@@ -617,13 +617,20 @@ async function renderBuscar(filtros, pagina) {
         </div>
         <button class="btn btn-primary" style="min-height:42px;" data-nav="#/organizaciones/nueva">${icon("plus", 17)}Registrar organización</button>
       </div>
-      <form id="form-filtros" style="display:flex; gap:12px; align-items:center; padding:14px 18px; border-radius:999px; background:var(--color-surface); margin-bottom:26px; flex-wrap:wrap;">
-        ${icon("buscar", 18)}
-        <input class="input" name="busqueda" placeholder="Buscar por nombre" style="flex:2; min-width:160px; background:transparent; border-color:transparent;" value="${esc(filtros.busqueda || "")}">
-        <input class="input" name="pais" placeholder="País" style="flex:1; min-width:100px; background:transparent; border-color:transparent;" value="${esc(filtros.pais || "")}">
-        <input class="input" name="localidad" placeholder="Localidad" style="flex:1; min-width:100px; background:transparent; border-color:transparent;" value="${esc(filtros.localidad || "")}">
-        <input class="input" name="sector" placeholder="Sector" style="flex:1; min-width:100px; background:transparent; border-color:transparent;" value="${esc(filtros.sector || "")}">
-        <button class="btn btn-primary" style="flex:none;" type="submit">Filtrar</button>
+      <form id="form-filtros" class="card elev-sm" style="padding:18px 22px; margin-bottom:26px;">
+        <div style="display:grid; grid-template-columns:2fr 1fr 1fr 1fr auto; gap:14px; align-items:end;">
+          <div class="field">
+            <label>Buscar por nombre</label>
+            <div style="position:relative; display:flex; align-items:center;">
+              <span style="position:absolute; left:11px; display:flex; color:color-mix(in srgb, var(--color-text) 45%, transparent);">${icon("buscar", 15)}</span>
+              <input class="input" name="busqueda" placeholder="Nombre de la organización" style="padding-left:32px;" value="${esc(filtros.busqueda || "")}">
+            </div>
+          </div>
+          <div class="field"><label>País</label><input class="input" name="pais" placeholder="Argentina" value="${esc(filtros.pais || "")}"></div>
+          <div class="field"><label>Localidad</label><input class="input" name="localidad" placeholder="Ciudad" value="${esc(filtros.localidad || "")}"></div>
+          <div class="field"><label>Sector</label><input class="input" name="sector" placeholder="Rubro" value="${esc(filtros.sector || "")}"></div>
+          <button class="btn btn-primary" type="submit" style="min-height:36px;">Filtrar</button>
+        </div>
       </form>
       <div style="display:flex; flex-direction:column; gap:12px;">
         ${
@@ -1757,7 +1764,7 @@ function renderPonderacionPanel(ev, pesos, detalle, labelGuardar) {
     <h4 style="margin-bottom:4px;">Ponderación de factores de adecuación</h4>
     <p class="text-muted" style="font-size:13px; margin:0 0 14px;">Calculada con un procedimiento de tres pasos (nivel neutro, ajuste por regla, normalización). El consultor puede ajustar el nivel de un factor — nunca el peso de manera directa — cuando disponga de información que las reglas no contemplan, dejando constancia de la justificación.</p>
     ${ev.resultado && ev.resultado.explicacion_pesos ? `<p style="font-size:12.5px; background:var(--color-bg); border-radius:14px; padding:12px 16px; margin:0 0 14px;">${esc(ev.resultado.explicacion_pesos)}</p>` : ""}
-    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:14px;">
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:14px;">
       ${Object.entries(pesos)
         .map(([factor, peso]) => {
           const d = (detalle && detalle[factor]) || {};
@@ -1765,11 +1772,9 @@ function renderPonderacionPanel(ev, pesos, detalle, labelGuardar) {
           return `<div style="${enEdicion ? "grid-column:1 / -1; " : ""}border-radius:18px; background:var(--color-bg); padding:14px 16px;">
             <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
               <span style="font-size:13px; font-family:var(--font-heading); font-weight:600;">${esc(FACTOR_LABELS[factor] || factor)}</span>
-              <div style="display:flex; align-items:center; gap:8px; flex:none;">
-                <span class="tag ${d.ajustado ? "tag-accent-2" : "tag-neutral"}" style="min-width:58px; justify-content:center;">Nivel ${d.nivel_final != null ? d.nivel_final : "—"}</span>
-                ${puedeAjustar ? `<button class="btn btn-ghost" type="button" data-ajustar-factor="${esc(factor)}" style="font-size:12px;">${enEdicion ? "Cancelar" : "Ajustar nivel"}</button>` : ""}
-              </div>
+              <span class="tag ${d.ajustado ? "tag-accent-2" : "tag-neutral"}" style="min-width:58px; justify-content:center; flex:none;">Nivel ${d.nivel_final != null ? d.nivel_final : "—"}</span>
             </div>
+            ${puedeAjustar ? `<div style="margin-top:6px;"><button class="btn btn-ghost" type="button" data-ajustar-factor="${esc(factor)}" style="font-size:12px; padding-inline:0;">${enEdicion ? "Cancelar" : "Ajustar nivel"}</button></div>` : ""}
             <div style="display:flex; align-items:center; gap:10px; margin-top:8px;">
               <div style="flex:1; height:8px; border-radius:999px; background:var(--color-neutral-200); overflow:hidden;"><div style="height:100%; width:${peso * 100}%; background:var(--color-accent);"></div></div>
               <span style="width:40px; text-align:right; flex:none; font-size:12px; font-family:var(--font-heading);">${Math.round(peso * 100)}%</span>

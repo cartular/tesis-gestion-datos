@@ -240,7 +240,25 @@ class AnthropicLLMClient(LLMClient):
             ),
             messages=[{"role": "user", "content": prompt}],
         )
-        return "".join(block.text for block in respuesta.content if getattr(block, "text", None))
+        texto = "".join(block.text for block in respuesta.content if getattr(block, "text", None))
+        return _sanitizar_markdown(texto)
+
+
+def _sanitizar_markdown(texto: str) -> str:
+    """Red de seguridad: el modelo puede ignorar la instrucción de 'sin markdown'
+    (encabezados, tablas, negritas). Esto se muestra siempre como texto plano
+    (un <p>), así que acá se le quita cualquier sintaxis markdown que se haya
+    colado, en vez de mostrarla cruda en la pantalla."""
+    texto = re.sub(r"^#{1,6}\s*", "", texto, flags=re.MULTILINE)
+    texto = re.sub(r"\*\*(.+?)\*\*", r"\1", texto)
+    texto = re.sub(r"(?<!\*)\*([^*\n]+?)\*(?!\*)", r"\1", texto)
+    texto = re.sub(r"`([^`]+?)`", r"\1", texto)
+    texto = re.sub(r"^\s*\|?\s*[:\-]+[\-|:\s]*$", "", texto, flags=re.MULTILINE)
+    texto = texto.replace("|", " ")
+    texto = re.sub(r"^\s*[-*•]\s+", "", texto, flags=re.MULTILINE)
+    texto = re.sub(r"^\s*\d+\.\s+", "", texto, flags=re.MULTILINE)
+    texto = re.sub(r"\n+", " ", texto)
+    return re.sub(r"\s{2,}", " ", texto).strip()
 
 
 def build_llm_client() -> LLMClient:
