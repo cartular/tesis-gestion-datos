@@ -83,6 +83,44 @@ async function apiUpload(path, file) {
   return data;
 }
 
+async function descargarPdfEvaluacion(evId, nombreOrg, boton) {
+  const textoOriginal = boton ? boton.innerHTML : null;
+  if (boton) {
+    boton.disabled = true;
+    boton.innerHTML = '<span class="spinner"></span>Generando…';
+  }
+  try {
+    const resp = await fetch(`/evaluaciones/${evId}/informe/pdf`, { headers: authHeaders() });
+    if (!resp.ok) {
+      let msg = `Error ${resp.status}`;
+      try {
+        const data = await resp.json();
+        msg = (data && (data.mensaje || data.error)) || msg;
+      } catch (e) {
+        /* respuesta sin cuerpo JSON */
+      }
+      throw new ApiError(msg, resp.status, null);
+    }
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    const nombreSeguro = (nombreOrg || "organizacion").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "organizacion";
+    a.download = `informe-evaluacion-${nombreSeguro}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    if (boton) {
+      boton.disabled = false;
+      boton.innerHTML = textoOriginal;
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Sesión
 // ---------------------------------------------------------------------------
@@ -160,6 +198,7 @@ const ICONS = {
   check: '<path d="M20 6 9 17l-5-5"></path>',
   reprocesar: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path><path d="M3 21v-5h5"></path>',
   cerrar: '<path d="M18 6 6 18"></path><path d="M6 6l12 12"></path>',
+  descargar: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="M7 10l5 5 5-5"></path><path d="M12 15V3"></path>',
 };
 function icon(name, size, strokeWidth) {
   size = size || 18;
@@ -195,6 +234,7 @@ function siglas(nombre) {
 }
 function estadoTagClase(estadoLabel) {
   if (estadoLabel === "En progreso") return "tag-accent";
+  if (estadoLabel === "Validada") return "tag-accent-2";
   if (estadoLabel === "Finalizada") return "tag-accent-2";
   return "tag-neutral";
 }
@@ -765,11 +805,13 @@ const CAMPOS_BOOLEANOS_PONDERACION = [
 ];
 
 function segSiNo(name, current) {
-  return segControl(name, [{ value: "si", label: "Sí" }, { value: "no", label: "No" }], current ? "si" : "no");
+  return segControl(name, [{ value: "si", label: "Sí" }, { value: "no", label: "No" }], current ? "si" : "no", { compacto: true });
 }
 
-function segControl(name, options, current) {
-  return `<div class="seg" data-seg="${name}">
+function segControl(name, options, current, opciones) {
+  const { compacto = false } = opciones || {};
+  const claseExtra = compacto ? " seg-mini seg-compacto" : "";
+  return `<div class="seg${claseExtra}" data-seg="${name}">
     ${options
       .map(
         (o) => `<label class="seg-opt${String(o.value) === String(current) ? " is-checked" : ""}" data-seg-opt="${esc(o.value)}"><span>${esc(o.label)}</span></label>`
@@ -1592,7 +1634,7 @@ async function renderEvalForm(evId) {
   const [ev, capacidades] = await Promise.all([api("GET", `/evaluaciones/${evId}`), getCapacidades()]);
   const org = await api("GET", `/organizaciones/${ev.organizacion_id}`);
 
-  if (ev.resultado) {
+  if (ev.resultado && ev.estado !== "observado_reproceso") {
     navigate(`#/evaluaciones/${evId}/resultado`);
     return;
   }
@@ -1607,7 +1649,15 @@ async function renderEvalForm(evId) {
   capacidades.forEach((c) => {
     niveles[c.id] = { actual: respuestasPorCap[c.id] ?? null, objetivo: objetivosPorCap[c.id] ?? null };
   });
-  Object.assign(evalFormState, { evId, numero: ev.numero, niveles, org, guardando: false, guardadoOk: true });
+  Object.assign(evalFormState, {
+    evId,
+    numero: ev.numero,
+    niveles,
+    org,
+    guardando: false,
+    guardadoOk: true,
+    reprocesando: ev.estado === "observado_reproceso",
+  });
 
   await paintEvalForm(capacidades);
 }
@@ -1684,7 +1734,7 @@ async function paintEvalForm(capacidades) {
         </div>
         <span style="font-size:13px; font-family:var(--font-heading);">${progreso}% completado</span>
       </div>
-      <div id="eval-banner"></div>
+      <div id="eval-banner">${s.reprocesando ? `<div class="banner" style="margin-bottom:20px;">Resultado observado: ajustá lo que haga falta en el diagnóstico y volvé a calcular la ponderación para generar un resultado nuevo.</div>` : ""}</div>
       <div style="display:grid; grid-template-columns:1fr 300px; gap:26px; align-items:start;">
         <div style="display:flex; flex-direction:column; gap:14px;" id="capacidades-list">
           ${capacidades.map((c, i) => capacidadCardHtml(c, i, s.niveles[c.id])).join("")}
@@ -1938,9 +1988,12 @@ async function renderResultado(evId) {
 
   const html = `
     <div style="max-width:1120px;">
-      <div style="display:flex; align-items:center; gap:12px; margin-bottom:18px;">
-        <h1 style="font-size:38px; margin:0;">Resultado consolidado</h1>
-        <span class="tag ${estadoTagClase(ev.estado_label)}">${esc(ev.estado_label)}</span>
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px;">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <h1 style="font-size:38px; margin:0;">Resultado consolidado</h1>
+          <span class="tag ${estadoTagClase(ev.estado_label)}">${esc(ev.estado_label)}</span>
+        </div>
+        ${ev.estado === "aprobado" ? `<button class="btn btn-secondary" type="button" id="btn-descargar-pdf">${icon("descargar", 16)}Descargar PDF</button>` : ""}
       </div>
       <p class="text-muted" style="font-size:15px; margin-bottom:34px;">${esc(org.nombre)} · evaluación ${ev.numero || "—"} · procesada el ${fmtFecha(ev.procesado_en)}</p>
 
@@ -2098,6 +2151,11 @@ async function renderResultado(evId) {
   await mountScreen("evaluaciones", html);
   bindPonderacionPanelEvents(evId, r.detalle_pesos);
 
+  const btnPdf = document.getElementById("btn-descargar-pdf");
+  if (btnPdf) {
+    btnPdf.addEventListener("click", () => descargarPdfEvaluacion(evId, org.nombre, btnPdf));
+  }
+
   const botones = document.getElementById("validacion-botones");
   if (botones) {
     botones.querySelectorAll("[data-decision]").forEach((btn) => {
@@ -2107,8 +2165,13 @@ async function renderResultado(evId) {
         botones.querySelectorAll("button").forEach((b) => (b.disabled = true));
         try {
           await api("POST", `/evaluaciones/${evId}/validar`, { decision, observaciones: obs || null });
-          toast("Validación registrada.");
-          renderResultado(evId);
+          if (decision === "observar") {
+            toast("Observado: volvés al diagnóstico para ajustar lo que haga falta.");
+            navigate(`#/evaluaciones/${evId}`);
+          } else {
+            toast("Validación registrada.");
+            renderResultado(evId);
+          }
         } catch (err) {
           toast(err.message, true);
           botones.querySelectorAll("button").forEach((b) => (b.disabled = false));

@@ -666,6 +666,9 @@ class SQLStore:
             row.estado = ev.estado.value
             row.pesos_pendientes_json = json.dumps(ev.pesos_pendientes) if ev.pesos_pendientes else None
             row.detalle_pesos_pendiente_json = json.dumps(ev.detalle_pesos_pendiente) if ev.detalle_pesos_pendiente else None
+            row.resultado_json = _resultado_a_json(ev.resultado)
+            row.observaciones_validacion = ev.observaciones_validacion
+            row.validado_en = ev.validado_en
             row.actualizado_en = datetime.utcnow()
             row.actualizado_por = ev.actualizado_por
             s.commit()

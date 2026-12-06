@@ -71,7 +71,7 @@ ESTADO_EVALUACION_LABEL: dict[str, str] = {
     EstadoEvaluacion.PONDERACION_PENDIENTE.value: "En progreso",
     EstadoEvaluacion.PROCESANDO.value: "En progreso",
     EstadoEvaluacion.PENDIENTE_VALIDACION.value: "Finalizada",
-    EstadoEvaluacion.APROBADO.value: "Finalizada",
+    EstadoEvaluacion.APROBADO.value: "Validada",
     EstadoEvaluacion.OBSERVADO_REPROCESO.value: "En progreso",
     EstadoEvaluacion.RECHAZADO.value: "Finalizada",
 }

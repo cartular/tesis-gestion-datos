@@ -50,6 +50,13 @@ def calcular_ponderacion(
     evaluacion.pesos_pendientes = pesos
     evaluacion.detalle_pesos_pendiente = {f: asdict(d) for f, d in detalle.items()}
     evaluacion.estado = EstadoEvaluacion.PONDERACION_PENDIENTE
+    # Si esto es un reprocesamiento (el consultor observó un resultado previo y
+    # volvió a cambiar el diagnóstico), el resultado y la validación anteriores
+    # quedan obsoletos: se limpian para que la pantalla no muestre un resultado
+    # ya superado mientras se genera uno nuevo.
+    evaluacion.resultado = None
+    evaluacion.observaciones_validacion = None
+    evaluacion.validado_en = None
     return evaluacion
 
 

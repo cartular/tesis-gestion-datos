@@ -26,7 +26,7 @@ from pathlib import Path
 from starlette.applications import Starlette
 from starlette.background import BackgroundTask
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -53,6 +53,7 @@ from app.core.models import (
 from app.core.configuracion import UMBRALES_CATALOGO, validar_valor
 from app.core.gaps import calcular_brechas, capacidades_requeridas
 from app.core.orchestrator import calcular_ponderacion, procesar_evaluacion, validar_evaluacion
+from app.core.pdf_export import generar_pdf_evaluacion
 from app.core.weighting import calcular_pesos
 from app.data.capacidades import CAPACIDADES
 from app.db.repository import CAMPOS_RELEVAMIENTO_PONDERACION, normalizar_texto, store
@@ -1367,6 +1368,31 @@ async def generar_informe(request: Request):
     )
 
 
+async def generar_informe_pdf(request: Request):
+    """RF-16: versión descargable en PDF del informe (misma condición: solo
+    sobre una evaluación aprobada)."""
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    ev = store.obtener_evaluacion(request.path_params["ev_id"])
+    if not ev:
+        return JSONResponse({"error": "evaluación no encontrada"}, status_code=404)
+    if ev.estado != EstadoEvaluacion.APROBADO:
+        return JSONResponse(
+            {"error": "el informe solo puede generarse sobre una evaluación aprobada"},
+            status_code=409,
+        )
+    org = store.obtener_organizacion(ev.organizacion_id)
+    pdf_bytes = generar_pdf_evaluacion(ev, org)
+    nombre_org_seguro = "".join(c if c.isalnum() else "-" for c in org.nombre).strip("-") or "organizacion"
+    nombre_archivo = f"informe-evaluacion-{ev.numero}-{nombre_org_seguro}.pdf"
+    return Response(
+        pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
+    )
+
+
 async def healthcheck(request: Request):
     return JSONResponse({"status": "ok"})
 
@@ -1418,6 +1444,7 @@ routes = [
     Route("/evaluaciones/{ev_id}/ajustar-pesos", ajustar_pesos_evaluacion, methods=["POST"]),
     Route("/evaluaciones/{ev_id}/validar", validar_evaluacion_endpoint, methods=["POST"]),
     Route("/evaluaciones/{ev_id}/informe", generar_informe, methods=["GET"]),
+    Route("/evaluaciones/{ev_id}/informe/pdf", generar_informe_pdf, methods=["GET"]),
 ]
 
 _WEB_DIR = Path(__file__).resolve().parent.parent.parent / "web"

@@ -889,3 +889,59 @@ def test_evaluacion_usa_version_corregida_del_marco(client, auth_headers):
     resultado = _completar_y_finalizar(client, auth_headers, org["id"])
     iso8000 = next(r for r in resultado["resultado"]["ranking"] if r["marco_id"] == "iso8000")
     assert all(v == "Alto" for v in iso8000["cobertura_capacidades_prioritarias"].values())
+
+
+# --- Validación del consultor: aprobar / observar / informe en PDF (RF-15/16) -
+
+
+def test_aprobar_evaluacion_queda_como_validada(client, auth_headers):
+    org = client.post("/organizaciones", json=_payload_organizacion(nombre="Org Aprobar"), headers=auth_headers).json()
+    ev = _completar_y_finalizar(client, auth_headers, org["id"])
+    assert ev["estado"] == "pendiente_validacion"
+
+    r = client.post(f"/evaluaciones/{ev['id']}/validar", json={"decision": "aprobar"}, headers=auth_headers)
+    assert r.status_code == 200
+    data = r.json()
+    assert data["estado"] == "aprobado"
+    assert data["estado_label"] == "Validada"  # distinto de "Finalizada" (pendiente_validacion)
+
+
+def test_informe_pdf_requiere_evaluacion_aprobada(client, auth_headers):
+    org = client.post("/organizaciones", json=_payload_organizacion(nombre="Org PDF Pendiente"), headers=auth_headers).json()
+    ev = _completar_y_finalizar(client, auth_headers, org["id"])
+
+    r = client.get(f"/evaluaciones/{ev['id']}/informe/pdf", headers=auth_headers)
+    assert r.status_code == 409
+
+    client.post(f"/evaluaciones/{ev['id']}/validar", json={"decision": "aprobar"}, headers=auth_headers)
+    r = client.get(f"/evaluaciones/{ev['id']}/informe/pdf", headers=auth_headers)
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "application/pdf"
+    assert r.content.startswith(b"%PDF")
+
+
+def test_observar_permite_volver_a_editar_y_recalcula_limpiando_resultado(client, auth_headers):
+    org = client.post("/organizaciones", json=_payload_organizacion(nombre="Org Observar"), headers=auth_headers).json()
+    ev = _completar_y_finalizar(client, auth_headers, org["id"])
+    assert ev["resultado"] is not None
+
+    r = client.post(f"/evaluaciones/{ev['id']}/validar", json={"decision": "observar"}, headers=auth_headers)
+    assert r.status_code == 200
+    assert r.json()["estado"] == "observado_reproceso"
+
+    # El diagnóstico (brechas) vuelve a ser editable en este estado.
+    capacidades = client.get("/capacidades", headers=auth_headers).json()
+    respuestas = [{"capacidad_id": c["id"], "nivel_actual": 2} for c in capacidades]
+    objetivos = [{"capacidad_id": c["id"], "nivel_objetivo": 4} for c in capacidades]
+    r = client.patch(
+        f"/evaluaciones/{ev['id']}/respuestas", json={"respuestas": respuestas, "objetivos": objetivos}, headers=auth_headers
+    )
+    assert r.status_code == 200
+
+    # Al recalcular la ponderación, el resultado y la validación anteriores quedan limpios.
+    r = client.post(f"/evaluaciones/{ev['id']}/calcular-pesos", headers=auth_headers)
+    assert r.status_code == 200
+    data = r.json()
+    assert data["estado"] == "ponderacion_pendiente"
+    assert data["resultado"] is None
+    assert data["observaciones_validacion"] is None
