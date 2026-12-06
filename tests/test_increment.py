@@ -220,7 +220,7 @@ def test_no_finaliza_evaluacion_incompleta(client, auth_headers):
         },
         headers=auth_headers,
     )
-    r = client.post(f"/evaluaciones/{ev['id']}/finalizar", headers=auth_headers)
+    r = client.post(f"/evaluaciones/{ev['id']}/calcular-pesos", headers=auth_headers)
     assert r.status_code == 422
     assert r.json()["error"] == "evaluacion_incompleta"
     assert len(r.json()["capacidades_incompletas"]) == 9
@@ -250,6 +250,9 @@ def test_finalizar_calcula_brecha_y_persiste_contexto(client, auth_headers):
     client.patch(
         f"/evaluaciones/{ev['id']}/respuestas", json={"respuestas": respuestas, "objetivos": objetivos}, headers=auth_headers
     )
+    r = client.post(f"/evaluaciones/{ev['id']}/calcular-pesos", headers=auth_headers)
+    assert r.status_code == 200
+    assert r.json()["estado"] == "ponderacion_pendiente"
     r = client.post(f"/evaluaciones/{ev['id']}/finalizar", headers=auth_headers)
     assert r.status_code == 200
     assert r.json()["estado"] == "procesando"
@@ -452,10 +455,93 @@ def _completar_y_finalizar(client, auth_headers, org_id):
     client.patch(
         f"/evaluaciones/{ev['id']}/respuestas", json={"respuestas": respuestas, "objetivos": objetivos}, headers=auth_headers
     )
+    r = client.post(f"/evaluaciones/{ev['id']}/calcular-pesos", headers=auth_headers)
+    assert r.status_code == 200
+    assert r.json()["estado"] == "ponderacion_pendiente"
     r = client.post(f"/evaluaciones/{ev['id']}/finalizar", headers=auth_headers)
     assert r.status_code == 200
     assert r.json()["estado"] == "procesando"
     return client.get(f"/evaluaciones/{ev['id']}", headers=auth_headers).json()
+
+
+def test_no_se_puede_finalizar_sin_calcular_pesos_antes(client, auth_headers):
+    _, ev = _crear_org_y_evaluacion(client, auth_headers, "Org Sin Ponderacion")
+    capacidades = client.get("/capacidades", headers=auth_headers).json()
+    respuestas = [{"capacidad_id": c["id"], "nivel_actual": 1} for c in capacidades]
+    objetivos = [{"capacidad_id": c["id"], "nivel_objetivo": 4} for c in capacidades]
+    client.patch(
+        f"/evaluaciones/{ev['id']}/respuestas", json={"respuestas": respuestas, "objetivos": objetivos}, headers=auth_headers
+    )
+    r = client.post(f"/evaluaciones/{ev['id']}/finalizar", headers=auth_headers)
+    assert r.status_code == 409
+
+
+def test_calcular_pesos_no_usa_ia_y_queda_pendiente(client, auth_headers):
+    org = client.post(
+        "/organizaciones",
+        json=_payload_organizacion(
+            nombre="Org Pesos Pendientes",
+            organismo_control_audita=True,
+            certificacion_exigida=False,
+            trata_datos_sensibles=False,
+        ),
+        headers=auth_headers,
+    ).json()
+    ev = client.post("/evaluaciones", json={"organizacion_id": org["id"]}, headers=auth_headers).json()
+    capacidades = client.get("/capacidades", headers=auth_headers).json()
+    respuestas = [{"capacidad_id": c["id"], "nivel_actual": 1} for c in capacidades]
+    objetivos = [{"capacidad_id": c["id"], "nivel_objetivo": 4} for c in capacidades]
+    client.patch(
+        f"/evaluaciones/{ev['id']}/respuestas", json={"respuestas": respuestas, "objetivos": objetivos}, headers=auth_headers
+    )
+    r = client.post(f"/evaluaciones/{ev['id']}/calcular-pesos", headers=auth_headers)
+    assert r.status_code == 200
+    data = r.json()
+    assert data["estado"] == "ponderacion_pendiente"
+    assert data["resultado"] is None  # todavía no corrió el componente de IA
+    assert abs(sum(data["pesos_pendientes"].values()) - 1.0) < 1e-9
+    assert data["detalle_pesos_pendiente"]["normativa"]["nivel_final"] == 3  # organismo de control audita
+
+
+def test_ajustar_pesos_pendiente_recalcula_sin_procesar(client, auth_headers):
+    org = client.post(
+        "/organizaciones",
+        json=_payload_organizacion(
+            nombre="Org Ajuste Pendiente",
+            organismo_control_audita=False,
+            certificacion_exigida=False,
+            trata_datos_sensibles=False,
+        ),
+        headers=auth_headers,
+    ).json()
+    ev = client.post("/evaluaciones", json={"organizacion_id": org["id"]}, headers=auth_headers).json()
+    capacidades = client.get("/capacidades", headers=auth_headers).json()
+    respuestas = [{"capacidad_id": c["id"], "nivel_actual": 1} for c in capacidades]
+    objetivos = [{"capacidad_id": c["id"], "nivel_objetivo": 4} for c in capacidades]
+    client.patch(
+        f"/evaluaciones/{ev['id']}/respuestas", json={"respuestas": respuestas, "objetivos": objetivos}, headers=auth_headers
+    )
+    client.post(f"/evaluaciones/{ev['id']}/calcular-pesos", headers=auth_headers)
+
+    justificacion = "El organismo sectorial anunció una auditoría no capturada por las reglas estándar."
+    r = client.post(
+        f"/evaluaciones/{ev['id']}/ajustar-pesos-pendiente",
+        json={"ajustes": {"normativa": {"nivel": 3, "justificacion": justificacion}}},
+        headers=auth_headers,
+    )
+    assert r.status_code == 200
+    data = r.json()
+    assert data["estado"] == "ponderacion_pendiente"  # no dispara la evaluación final
+    assert data["resultado"] is None
+    assert data["detalle_pesos_pendiente"]["normativa"]["nivel_final"] == 3
+    assert data["detalle_pesos_pendiente"]["normativa"]["ajustado"] is True
+
+    # El ajuste se conserva al generar la evaluación final.
+    r = client.post(f"/evaluaciones/{ev['id']}/finalizar", headers=auth_headers)
+    assert r.status_code == 200
+    final = client.get(f"/evaluaciones/{ev['id']}", headers=auth_headers).json()
+    assert final["resultado"]["detalle_pesos"]["normativa"]["nivel_final"] == 3
+    assert final["resultado"]["detalle_pesos"]["normativa"]["ajustado"] is True
 
 
 def test_organizacion_guarda_datos_de_relevamiento_para_ponderacion(client, auth_headers):

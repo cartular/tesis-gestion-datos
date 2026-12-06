@@ -112,6 +112,10 @@ class EvaluacionORM(Base):
     # {factor: {"nivel": int, "justificacion": str, "ajustado_por": str|None,
     # "ajustado_en": str}}. Ver docstring de Evaluacion.ajustes_pesos.
     ajustes_pesos_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Pesos y detalle del paso rápido de ponderación (sin IA), previo a la
+    # evaluación final. Ver EstadoEvaluacion.PONDERACION_PENDIENTE.
+    pesos_pendientes_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    detalle_pesos_pendiente_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     observaciones_validacion: Mapped[str | None] = mapped_column(Text, nullable=True)
     creado_en: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     creado_por: Mapped[str | None] = mapped_column(String(32), nullable=True)

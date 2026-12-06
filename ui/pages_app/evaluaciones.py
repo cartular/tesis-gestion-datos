@@ -205,7 +205,9 @@ def _render_formulario_evaluacion(ev, capacidades):
 
     st.divider()
     if st.button("✅ Finalizar evaluación", type="primary", disabled=algun_error):
-        resp = api("POST", f"/evaluaciones/{ev['id']}/finalizar")
+        resp = api("POST", f"/evaluaciones/{ev['id']}/calcular-pesos")
+        if resp.status_code == 200:
+            resp = api("POST", f"/evaluaciones/{ev['id']}/finalizar")
         if resp.status_code == 200:
             st.success("Evaluación finalizada. Se generaron diagnóstico, brechas, ranking, recomendación y roadmap.")
             st.rerun()

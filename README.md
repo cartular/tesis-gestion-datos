@@ -4,21 +4,26 @@ Prototipo funcional correspondiente al Capítulo V (diseño) y Capítulo VI
 (implementación) de la tesis *"Diseño de una herramienta de apoyo a la
 decisión para la selección de marcos de gestión y gobernanza de datos"*.
 
-Implementa el flujo completo definido en el apartado 5.5:
+Implementa el flujo completo definido en el apartado 5.5, con un paso
+intermedio de ponderación agregado sobre ese diseño original (ver más abajo):
 
 ```
 Registrar organización → Registrar relevamiento y objetivos
-  → Procesamiento autónomo (diagnóstico, brechas, capacidades requeridas,
-     valoración de factores de adecuación, ponderación, ranking,
-     recomendación individual/combinada, roadmap)
+  → Cálculo de brechas y ponderación (determinístico, sin IA, instantáneo)
+  → Revisión/ajuste del consultor sobre el nivel de los factores
+  → Evaluación final (valoración de factores de adecuación por marco vía IA,
+     ranking, recomendación individual/combinada, roadmap)
   → Resultado consolidado
   → Validación única del consultor (aprobar / observar / rechazar)
   → Informe final
 ```
 
-Un único punto de intervención humana, al final del proceso — no hay
-confirmaciones parciales de parámetros intermedios (ver apartado 5.1.1 de la
-tesis, nivel de automatización adoptado).
+La validación del consultor sigue siendo el único punto de intervención
+humana sobre el resultado ya calculado (ver apartado 5.1.1 de la tesis, nivel
+de automatización adoptado). El paso de ponderación es una excepción
+deliberada a esa regla: como el cálculo de pesos es puro y no usa IA, revisarlo
+antes de disparar la evaluación final evita repetir las llamadas costosas al
+componente de IA cada vez que se ajusta un factor.
 
 ## Estructura
 

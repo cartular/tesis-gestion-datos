@@ -271,6 +271,7 @@ async function route() {
         break;
       case "evaluaciones":
         if (params[0] && params[1] === "resultado") await renderResultado(params[0]);
+        else if (params[0] && params[1] === "ponderacion") await renderPonderacionPendiente(params[0]);
         else if (params[0]) await renderEvalForm(params[0]);
         else await renderEvaluaciones();
         break;
@@ -320,7 +321,7 @@ async function sidebarHtml(activeKey) {
   try {
     const evals = await api("GET", "/evaluaciones");
     const activas = evals
-      .filter((e) => e.estado === "registro_informacion" || e.estado === "observado_reproceso")
+      .filter((e) => e.estado === "registro_informacion" || e.estado === "ponderacion_pendiente" || e.estado === "observado_reproceso")
       .sort((a, b) => new Date(b.actualizado_en || b.creado_en) - new Date(a.actualizado_en || a.creado_en));
     if (activas.length) {
       const e = activas[0];
@@ -521,7 +522,7 @@ async function renderMenu() {
     api("GET", "/evaluaciones"),
   ]);
   const totalOrgs = orgsResp.total;
-  const enCurso = evals.filter((e) => e.estado === "registro_informacion" || e.estado === "observado_reproceso").length;
+  const enCurso = evals.filter((e) => e.estado === "registro_informacion" || e.estado === "ponderacion_pendiente" || e.estado === "observado_reproceso").length;
   const finalizadas = evals.filter((e) => ["pendiente_validacion", "aprobado", "rechazado"].includes(e.estado)).length;
 
   const actividad = evals
@@ -1275,7 +1276,7 @@ async function renderPerfil(orgId) {
     api("GET", `/organizaciones/${orgId}/documentos`),
   ]);
 
-  const activa = evaluaciones.find((e) => e.estado === "registro_informacion" || e.estado === "observado_reproceso");
+  const activa = evaluaciones.find((e) => e.estado === "registro_informacion" || e.estado === "ponderacion_pendiente" || e.estado === "observado_reproceso");
   const aprobadas = evaluaciones.filter((e) => e.estado === "aprobado").sort((a, b) => new Date(b.actualizado_en) - new Date(a.actualizado_en));
   const ultimaAprobada = aprobadas[0];
 
@@ -1490,6 +1491,7 @@ async function renderEvaluaciones(filtros) {
   const ESTADOS = [
     { value: "", label: "Todos" },
     { value: "registro_informacion", label: "Borrador" },
+    { value: "ponderacion_pendiente", label: "Ponderación pendiente" },
     { value: "pendiente_validacion", label: "Pendiente de validación" },
     { value: "aprobado", label: "Aprobada" },
     { value: "observado_reproceso", label: "Observada" },
@@ -1584,6 +1586,10 @@ async function renderEvalForm(evId) {
     navigate(`#/evaluaciones/${evId}/resultado`);
     return;
   }
+  if (ev.estado === "ponderacion_pendiente") {
+    navigate(`#/evaluaciones/${evId}/ponderacion`);
+    return;
+  }
 
   const respuestasPorCap = Object.fromEntries(ev.respuestas.map((r) => [r.capacidad_id, r.nivel_actual]));
   const objetivosPorCap = Object.fromEntries(ev.objetivos.map((o) => [o.capacidad_id, o.nivel_objetivo]));
@@ -1659,7 +1665,7 @@ async function paintEvalForm(capacidades) {
         </div>
         <div style="display:flex; align-items:center; gap:14px;">
           <span class="tag tag-accent-2" id="eval-guardado-tag">Guardado automático</span>
-          <button class="btn btn-primary" style="min-height:42px;" id="btn-finalizar" ${progreso < 100 ? "disabled" : ""}>Finalizar evaluación</button>
+          <button class="btn btn-primary" style="min-height:42px;" id="btn-finalizar" ${progreso < 100 ? "disabled" : ""}>Calcular ponderación</button>
         </div>
       </div>
       <div style="display:flex; align-items:center; gap:16px; margin:26px 0 30px;">
@@ -1721,9 +1727,8 @@ function bindEvalFormEvents(capacidades) {
     btn.disabled = true;
     btn.innerHTML = `<span class="spinner"></span>`;
     try {
-      const resp = await api("POST", `/evaluaciones/${s.evId}/finalizar`);
-      await esperarProcesamientoIA(s.evId, resp.total_pasos_ia);
-      navigate(`#/evaluaciones/${s.evId}/resultado`);
+      await api("POST", `/evaluaciones/${s.evId}/calcular-pesos`);
+      navigate(`#/evaluaciones/${s.evId}/ponderacion`);
     } catch (err) {
       await paintEvalForm(capacidades);
       const banner = document.getElementById("eval-banner");
@@ -1740,9 +1745,10 @@ const FACTOR_LABELS = { funcional: "Funcional", organizacional: "Organizacional"
 
 const ajustePesoState = { factor: null, nivel: null, justificacion: "", guardando: false, error: null };
 
-function renderPonderacionPanel(ev, pesos, detalle) {
+function renderPonderacionPanel(ev, pesos, detalle, labelGuardar) {
+  labelGuardar = labelGuardar || "Guardar ajuste y reprocesar";
   if (!pesos) return "";
-  const puedeAjustar = ["pendiente_validacion", "observado_reproceso"].includes(ev.estado);
+  const puedeAjustar = ["ponderacion_pendiente", "pendiente_validacion", "observado_reproceso"].includes(ev.estado);
   const s = ajustePesoState;
   return `<div style="margin-top:18px;">
     <h5 style="margin-bottom:4px;">Ponderación de factores de adecuación</h5>
@@ -1776,7 +1782,7 @@ function renderPonderacionPanel(ev, pesos, detalle) {
                     </div>
                     <div class="field"><label>Justificación (obligatoria)</label><textarea class="input" id="ajuste-justificacion" placeholder="Información del relevamiento no contemplada por las reglas vigentes.">${esc(s.justificacion)}</textarea></div>
                     ${s.error ? `<div class="banner banner-error" style="font-size:12px;">${esc(s.error)}</div>` : ""}
-                    <div><button class="btn btn-primary" type="button" id="btn-guardar-ajuste" ${s.guardando ? "disabled" : ""}>${s.guardando ? '<span class="spinner"></span>' : "Guardar ajuste y reprocesar"}</button></div>
+                    <div><button class="btn btn-primary" type="button" id="btn-guardar-ajuste" ${s.guardando ? "disabled" : ""}>${s.guardando ? '<span class="spinner"></span>' : esc(labelGuardar)}</button></div>
                   </div>`
                 : ""
             }
@@ -1787,7 +1793,9 @@ function renderPonderacionPanel(ev, pesos, detalle) {
   </div>`;
 }
 
-function bindPonderacionPanelEvents(evId, detalle) {
+function bindPonderacionPanelEvents(evId, detalle, opciones) {
+  const { endpoint = "/ajustar-pesos", esperarIA = true, alRenderizar, alGuardar } = opciones || {};
+  const repintar = alRenderizar || (() => renderResultado(evId));
   const s = ajustePesoState;
   document.querySelectorAll("[data-ajustar-factor]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1800,7 +1808,7 @@ function bindPonderacionPanelEvents(evId, detalle) {
         s.justificacion = "";
         s.error = null;
       }
-      renderResultado(evId);
+      repintar();
     });
   });
   const segNivel = document.querySelector('[data-seg="ajuste-nivel"]');
@@ -1810,7 +1818,7 @@ function bindPonderacionPanelEvents(evId, detalle) {
         s.nivel = parseInt(opt.getAttribute("data-seg-opt"), 10);
         const ta = document.getElementById("ajuste-justificacion");
         if (ta) s.justificacion = ta.value;
-        renderResultado(evId);
+        repintar();
       });
     });
   }
@@ -1821,25 +1829,81 @@ function bindPonderacionPanelEvents(evId, detalle) {
       s.justificacion = ta ? ta.value : s.justificacion;
       s.guardando = true;
       s.error = null;
-      renderResultado(evId);
+      repintar();
       try {
-        const resp = await api("POST", `/evaluaciones/${evId}/ajustar-pesos`, {
+        const resp = await api("POST", `/evaluaciones/${evId}${endpoint}`, {
           ajustes: { [s.factor]: { nivel: s.nivel, justificacion: s.justificacion } },
         });
-        await esperarProcesamientoIA(evId, resp.total_pasos_ia);
+        if (esperarIA) await esperarProcesamientoIA(evId, resp.total_pasos_ia);
         ajustePesoState.factor = null;
         ajustePesoState.nivel = null;
         ajustePesoState.justificacion = "";
         ajustePesoState.guardando = false;
-        toast("Ajuste registrado: se recalcularon los pesos y el resultado.");
-        renderResultado(evId);
+        toast(esperarIA ? "Ajuste registrado: se recalcularon los pesos y el resultado." : "Ajuste registrado: se recalculó la ponderación.");
+        if (alGuardar) await alGuardar();
+        else repintar();
       } catch (err) {
         s.guardando = false;
         s.error = err.message;
-        renderResultado(evId);
+        repintar();
       }
     });
   }
+}
+
+async function renderPonderacionPendiente(evId) {
+  await mountScreen("evaluaciones", `<div style="max-width:860px;"><div class="skeleton-row"></div></div>`);
+  const ev = await api("GET", `/evaluaciones/${evId}`);
+  const org = await api("GET", `/organizaciones/${ev.organizacion_id}`);
+
+  if (ev.resultado) {
+    navigate(`#/evaluaciones/${evId}/resultado`);
+    return;
+  }
+  if (ev.estado !== "ponderacion_pendiente") {
+    navigate(`#/evaluaciones/${evId}`);
+    return;
+  }
+
+  const html = `
+    <div style="max-width:860px;">
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:8px;">
+        <h1 style="font-size:36px; margin:0;">Ponderación de factores</h1>
+        <span class="tag ${estadoTagClase(ev.estado_label)}">${esc(ev.estado_label)}</span>
+      </div>
+      <p class="text-muted" style="font-size:15px; margin-bottom:28px;">${esc(org.nombre)} · evaluación ${esc(ev.id)}. Revisá o ajustá el nivel de cada factor antes de generar la evaluación final — esta sí usa el componente de IA y puede tardar varios minutos.</p>
+      <div class="card elev-sm" style="padding:28px;">
+        ${renderPonderacionPanel(ev, ev.pesos_pendientes, ev.detalle_pesos_pendiente, "Guardar ajuste")}
+      </div>
+      <div id="ponderacion-banner" style="margin-top:20px;"></div>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:24px;">
+        <button class="btn btn-ghost" type="button" data-nav="#/evaluaciones/${evId}">← Volver al diagnóstico</button>
+        <button class="btn btn-primary" type="button" id="btn-generar-final" style="min-height:42px;">Generar evaluación final</button>
+      </div>
+    </div>`;
+  await mountScreen("evaluaciones", html);
+
+  bindPonderacionPanelEvents(evId, ev.detalle_pesos_pendiente, {
+    endpoint: "/ajustar-pesos-pendiente",
+    esperarIA: false,
+    alRenderizar: () => renderPonderacionPendiente(evId),
+    alGuardar: () => renderPonderacionPendiente(evId),
+  });
+
+  document.getElementById("btn-generar-final").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner"></span>`;
+    try {
+      const resp = await api("POST", `/evaluaciones/${evId}/finalizar`);
+      await esperarProcesamientoIA(evId, resp.total_pasos_ia);
+      navigate(`#/evaluaciones/${evId}/resultado`);
+    } catch (err) {
+      await renderPonderacionPendiente(evId);
+      const banner = document.getElementById("ponderacion-banner");
+      if (banner) banner.innerHTML = `<div class="banner banner-error">${esc(err.message)}</div>`;
+    }
+  });
 }
 
 async function renderResultado(evId) {
@@ -1848,7 +1912,7 @@ async function renderResultado(evId) {
   const org = await api("GET", `/organizaciones/${ev.organizacion_id}`);
 
   if (!ev.resultado) {
-    navigate(`#/evaluaciones/${evId}`);
+    navigate(ev.estado === "ponderacion_pendiente" ? `#/evaluaciones/${evId}/ponderacion` : `#/evaluaciones/${evId}`);
     return;
   }
   const r = ev.resultado;

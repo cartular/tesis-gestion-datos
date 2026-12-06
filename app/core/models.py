@@ -52,6 +52,10 @@ class NivelCobertura(str, Enum):
 class EstadoEvaluacion(str, Enum):
     """Estados de una evaluación (apartado 5.5, Cap. V)."""
     REGISTRO_INFORMACION = "registro_informacion"
+    # Pesos y brechas ya calculados (sin IA, instantáneo); el consultor puede
+    # revisarlos o ajustarlos antes de disparar la evaluación final (que sí
+    # usa el componente de IA y puede tardar varios minutos).
+    PONDERACION_PENDIENTE = "ponderacion_pendiente"
     PROCESANDO = "procesando"
     PENDIENTE_VALIDACION = "pendiente_validacion"
     APROBADO = "aprobado"
@@ -64,6 +68,7 @@ class EstadoEvaluacion(str, Enum):
 # los tres estados mínimos pedidos: Borrador / En progreso / Finalizada.
 ESTADO_EVALUACION_LABEL: dict[str, str] = {
     EstadoEvaluacion.REGISTRO_INFORMACION.value: "Borrador",
+    EstadoEvaluacion.PONDERACION_PENDIENTE.value: "En progreso",
     EstadoEvaluacion.PROCESANDO.value: "En progreso",
     EstadoEvaluacion.PENDIENTE_VALIDACION.value: "Finalizada",
     EstadoEvaluacion.APROBADO.value: "Finalizada",
@@ -71,10 +76,18 @@ ESTADO_EVALUACION_LABEL: dict[str, str] = {
     EstadoEvaluacion.RECHAZADO.value: "Finalizada",
 }
 
+# Admite seguir editando respuestas/objetivos del diagnóstico (PATCH
+# /respuestas): una vez calculada la ponderación (PONDERACION_PENDIENTE) ya
+# no, para que las brechas/pesos que el consultor está revisando no queden
+# desactualizados por un cambio en el diagnóstico.
 ESTADOS_EVALUACION_ACTIVOS = {
     EstadoEvaluacion.REGISTRO_INFORMACION.value,
     EstadoEvaluacion.OBSERVADO_REPROCESO.value,
 }
+
+# Para el chequeo de "evaluación activa" de una organización (evitar
+# duplicados): acá sí cuenta como en curso, a diferencia del set anterior.
+ESTADOS_EVALUACION_EN_CURSO = ESTADOS_EVALUACION_ACTIVOS | {EstadoEvaluacion.PONDERACION_PENDIENTE.value}
 
 
 # Factores de adecuación definidos en 4.7
@@ -508,6 +521,12 @@ class Evaluacion:
     # "ajustado_en": str}}. Se conservan entre reprocesamientos y conviven
     # junto al nivel de regla original (ver resultado.detalle_pesos).
     ajustes_pesos: dict = field(default_factory=dict)
+    # Pesos y detalle calculados en el paso rápido de ponderación, previo a
+    # la evaluación final con IA (ver app/core/orchestrator.calcular_ponderacion
+    # y EstadoEvaluacion.PONDERACION_PENDIENTE). Formato igual a
+    # ResultadoConsolidado.detalle_pesos.
+    pesos_pendientes: dict = field(default_factory=dict)
+    detalle_pesos_pendiente: dict = field(default_factory=dict)
     # Copia del contexto organizacional al momento de iniciar la evaluación
     # (5.7.4 / punto 4 del incremento): una edición posterior de la
     # organización no altera evaluaciones ya iniciadas o finalizadas.

@@ -318,6 +318,8 @@ def _evaluacion_de_orm(row: EvaluacionORM) -> Evaluacion:
         observaciones_validacion=row.observaciones_validacion,
         contexto=json.loads(row.contexto_json) if row.contexto_json else {},
         ajustes_pesos=json.loads(row.ajustes_pesos_json) if row.ajustes_pesos_json else {},
+        pesos_pendientes=json.loads(row.pesos_pendientes_json) if row.pesos_pendientes_json else {},
+        detalle_pesos_pendiente=json.loads(row.detalle_pesos_pendiente_json) if row.detalle_pesos_pendiente_json else {},
         creado_en=row.creado_en,
         creado_por=row.creado_por,
         actualizado_en=row.actualizado_en,
@@ -649,6 +651,24 @@ class SQLStore:
             )
             return _evaluacion_de_orm(row)
 
+    def guardar_ponderacion_evaluacion(self, ev: Evaluacion) -> Evaluacion:
+        """Persiste el resultado del paso rápido de ponderación (sin IA):
+        estado y pesos/detalle calculados por orchestrator.calcular_ponderacion."""
+        with self._session() as s:
+            row = s.get(EvaluacionORM, ev.id)
+            if row is None:
+                raise ValueError(f"Evaluación {ev.id} no encontrada")
+            row.estado = ev.estado.value
+            row.pesos_pendientes_json = json.dumps(ev.pesos_pendientes) if ev.pesos_pendientes else None
+            row.detalle_pesos_pendiente_json = json.dumps(ev.detalle_pesos_pendiente) if ev.detalle_pesos_pendiente else None
+            row.actualizado_en = datetime.utcnow()
+            row.actualizado_por = ev.actualizado_por
+            s.commit()
+            row = s.get(
+                EvaluacionORM, ev.id, options=[joinedload(EvaluacionORM.respuestas), joinedload(EvaluacionORM.objetivos)]
+            )
+            return _evaluacion_de_orm(row)
+
     def guardar_validacion_evaluacion(self, ev: Evaluacion) -> Evaluacion:
         with self._session() as s:
             row = s.get(EvaluacionORM, ev.id)
@@ -689,13 +709,13 @@ class SQLStore:
 
     def evaluacion_activa_de_organizacion(self, organizacion_id: str) -> Evaluacion | None:
         """Evita crear varias evaluaciones activas iguales (Borrador/En progreso) para la misma org."""
-        from app.core.models import ESTADOS_EVALUACION_ACTIVOS
+        from app.core.models import ESTADOS_EVALUACION_EN_CURSO
 
         with self._session() as s:
             stmt = (
                 select(EvaluacionORM)
                 .options(joinedload(EvaluacionORM.respuestas), joinedload(EvaluacionORM.objetivos))
-                .where(EvaluacionORM.organizacion_id == organizacion_id, EvaluacionORM.estado.in_(ESTADOS_EVALUACION_ACTIVOS))
+                .where(EvaluacionORM.organizacion_id == organizacion_id, EvaluacionORM.estado.in_(ESTADOS_EVALUACION_EN_CURSO))
                 .order_by(EvaluacionORM.creado_en.desc())
             )
             row = s.execute(stmt).unique().scalars().first()

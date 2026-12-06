@@ -174,6 +174,8 @@ def evaluacion_a_dict(ev: Evaluacion, total_capacidades: int = 0) -> dict:
         "resultado": resultado_a_dict(ev.resultado) if ev.resultado else None,
         "observaciones_validacion": ev.observaciones_validacion,
         "ajustes_pesos": ev.ajustes_pesos,
+        "pesos_pendientes": ev.pesos_pendientes or None,
+        "detalle_pesos_pendiente": ev.detalle_pesos_pendiente or None,
         "contexto": ev.contexto,
         "creado_en": ev.creado_en.isoformat(),
         "creado_por": ev.creado_por,

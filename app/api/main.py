@@ -52,7 +52,7 @@ from app.core.models import (
 )
 from app.core.configuracion import UMBRALES_CATALOGO, validar_valor
 from app.core.gaps import calcular_brechas, capacidades_requeridas
-from app.core.orchestrator import procesar_evaluacion, validar_evaluacion
+from app.core.orchestrator import calcular_ponderacion, procesar_evaluacion, validar_evaluacion
 from app.core.weighting import calcular_pesos
 from app.data.capacidades import CAPACIDADES
 from app.db.repository import CAMPOS_RELEVAMIENTO_PONDERACION, normalizar_texto, store
@@ -1077,8 +1077,14 @@ async def guardar_respuestas_parciales(request: Request):
     return JSONResponse(evaluacion_a_dict(ev, TOTAL_CAPACIDADES))
 
 
-async def finalizar_evaluacion(request: Request):
-    """Dispara el motor de recomendación (procesar_evaluacion, sin modificar)."""
+async def calcular_pesos_evaluacion(request: Request):
+    """
+    Primer paso, rápido y sin IA (ver orchestrator.calcular_ponderacion):
+    calcula brechas y pesos, y deja la evaluación en PONDERACION_PENDIENTE
+    para que el consultor la revise o ajuste antes de disparar la
+    evaluación final (finalizar_evaluacion), que sí usa el componente de
+    IA y puede tardar varios minutos.
+    """
     usuario = await require_auth(request)
     if isinstance(usuario, JSONResponse):
         return usuario
@@ -1113,6 +1119,100 @@ async def finalizar_evaluacion(request: Request):
                 "capacidades": invalidas,
             },
             status_code=422,
+        )
+
+    org = store.obtener_organizacion(ev.organizacion_id)
+    if not org:
+        return JSONResponse({"error": "organización no encontrada"}, status_code=404)
+
+    ev = calcular_ponderacion(ev, org, store.obtener_umbrales_vigentes())
+    ev.actualizado_por = usuario.id
+    ev = store.guardar_ponderacion_evaluacion(ev)
+    store.registrar_auditoria(
+        AuditEvent(entidad="evaluacion", entidad_id=ev.id, accion="calcular_ponderacion", usuario_id=usuario.id)
+    )
+    return JSONResponse(evaluacion_a_dict(ev, TOTAL_CAPACIDADES))
+
+
+async def ajustar_pesos_pendiente_evaluacion(request: Request):
+    """
+    Ajuste del consultor al nivel de un factor ANTES de la evaluación final
+    (mientras la evaluación está en PONDERACION_PENDIENTE): a diferencia de
+    ajustar_pesos_evaluacion, no reprocesa nada costoso — recalcula pesos y
+    detalle al instante (orchestrator.calcular_ponderacion no usa IA).
+    """
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    ev_id = request.path_params["ev_id"]
+    ev = store.obtener_evaluacion(ev_id)
+    if not ev:
+        return JSONResponse({"error": "evaluación no encontrada"}, status_code=404)
+    if ev.estado != EstadoEvaluacion.PONDERACION_PENDIENTE:
+        return JSONResponse(
+            {"error": "Solo se puede ajustar la ponderación pendiente antes de generar la evaluación final."},
+            status_code=409,
+        )
+
+    body, error = await _body(request, AjustesPesosIn)
+    if error:
+        return error
+    if not body.ajustes:
+        return JSONResponse({"error": "se requiere al menos un ajuste"}, status_code=422)
+
+    org = store.obtener_organizacion(ev.organizacion_id)
+    if not org:
+        return JSONResponse({"error": "organización no encontrada"}, status_code=404)
+
+    ahora = datetime.utcnow().isoformat()
+    nuevos_ajustes = {
+        factor: {
+            "nivel": a.nivel,
+            "justificacion": a.justificacion.strip(),
+            "ajustado_por": usuario.id,
+            "ajustado_en": ahora,
+        }
+        for factor, a in body.ajustes.items()
+    }
+    ajustes_finales = {**ev.ajustes_pesos, **nuevos_ajustes}
+
+    umbrales_vigentes = store.obtener_umbrales_vigentes()
+    brechas = calcular_brechas(ev.respuestas, ev.objetivos)
+    try:
+        calcular_pesos(brechas, org, ajustes_finales, umbrales_vigentes)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+
+    store.guardar_ajustes_pesos(ev.id, ajustes_finales)
+    ev = store.obtener_evaluacion(ev.id)
+
+    ev = calcular_ponderacion(ev, org, umbrales_vigentes)
+    ev.actualizado_por = usuario.id
+    ev = store.guardar_ponderacion_evaluacion(ev)
+    store.registrar_auditoria(
+        AuditEvent(entidad="evaluacion", entidad_id=ev.id, accion="ajustar_pesos_pendiente", usuario_id=usuario.id)
+    )
+    return JSONResponse(evaluacion_a_dict(ev, TOTAL_CAPACIDADES))
+
+
+async def finalizar_evaluacion(request: Request):
+    """
+    Evaluación final: dispara el motor de recomendación (procesar_evaluacion,
+    sin modificar), que sí usa el componente de IA. Requiere que la
+    ponderación ya haya sido calculada (calcular_pesos_evaluacion) y, si el
+    consultor quiso, ajustada (ajustar_pesos_pendiente_evaluacion).
+    """
+    usuario = await require_auth(request)
+    if isinstance(usuario, JSONResponse):
+        return usuario
+    ev_id = request.path_params["ev_id"]
+    ev = store.obtener_evaluacion(ev_id)
+    if not ev:
+        return JSONResponse({"error": "evaluación no encontrada"}, status_code=404)
+    if ev.estado != EstadoEvaluacion.PONDERACION_PENDIENTE:
+        return JSONResponse(
+            {"error": "Hay que calcular (y, si hace falta, ajustar) la ponderación antes de generar la evaluación final."},
+            status_code=409,
         )
 
     org = store.obtener_organizacion(ev.organizacion_id)
@@ -1311,6 +1411,8 @@ routes = [
     Route("/evaluaciones", listar_evaluaciones, methods=["GET"]),
     Route("/evaluaciones/{ev_id}", obtener_evaluacion, methods=["GET"]),
     Route("/evaluaciones/{ev_id}/respuestas", guardar_respuestas_parciales, methods=["PATCH"]),
+    Route("/evaluaciones/{ev_id}/calcular-pesos", calcular_pesos_evaluacion, methods=["POST"]),
+    Route("/evaluaciones/{ev_id}/ajustar-pesos-pendiente", ajustar_pesos_pendiente_evaluacion, methods=["POST"]),
     Route("/evaluaciones/{ev_id}/finalizar", finalizar_evaluacion, methods=["POST"]),
     Route("/evaluaciones/{ev_id}/progreso-ia", progreso_evaluacion_ia, methods=["GET"]),
     Route("/evaluaciones/{ev_id}/ajustar-pesos", ajustar_pesos_evaluacion, methods=["POST"]),

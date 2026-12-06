@@ -30,6 +30,29 @@ from app.core.weighting import calcular_pesos
 from datetime import datetime
 
 
+def calcular_ponderacion(
+    evaluacion: Evaluacion,
+    organizacion: Organizacion,
+    umbrales: dict[str, float] | None = None,
+) -> Evaluacion:
+    """
+    Primer paso, rápido y sin componente de IA: calcula las brechas y, a
+    partir de ellas, los pesos de los factores de adecuación (apartado
+    4.8.1). Deja la evaluación en estado PONDERACION_PENDIENTE para que el
+    consultor la revise o ajuste (mismo mecanismo que un reajuste posterior:
+    evaluacion.ajustes_pesos) antes de disparar la evaluación final
+    (procesar_evaluacion), que es la que hace las llamadas costosas al
+    componente de IA y por eso puede tardar varios minutos.
+    """
+    umbrales = umbrales if umbrales is not None else umbrales_por_defecto()
+    brechas = calcular_brechas(evaluacion.respuestas, evaluacion.objetivos)
+    pesos, detalle = calcular_pesos(brechas, organizacion, evaluacion.ajustes_pesos or None, umbrales)
+    evaluacion.pesos_pendientes = pesos
+    evaluacion.detalle_pesos_pendiente = {f: asdict(d) for f, d in detalle.items()}
+    evaluacion.estado = EstadoEvaluacion.PONDERACION_PENDIENTE
+    return evaluacion
+
+
 def procesar_evaluacion(
     evaluacion: Evaluacion,
     organizacion: Organizacion,
