@@ -199,6 +199,7 @@ const ICONS = {
   reprocesar: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path><path d="M3 21v-5h5"></path>',
   cerrar: '<path d="M18 6 6 18"></path><path d="M6 6l12 12"></path>',
   descargar: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="M7 10l5 5 5-5"></path><path d="M12 15V3"></path>',
+  editar: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path>',
 };
 function icon(name, size, strokeWidth) {
   size = size || 18;
@@ -328,6 +329,7 @@ async function route() {
         break;
       case "organizaciones":
         if (params[0] === "nueva") await renderRegistrar();
+        else if (params[0] && params[1] === "editar") await renderEditarOrganizacion(params[0]);
         else if (params[0]) await renderPerfil(params[0]);
         else await renderBuscar();
         break;
@@ -837,8 +839,13 @@ function segControl(name, options, current, opciones) {
   </div>`;
 }
 
-function renderRegistrarPaso1() {
+function renderRegistrarPaso1(footerBotones) {
   const s = registrarState;
+  const footer =
+    footerBotones !== undefined
+      ? footerBotones
+      : `<button class="btn btn-ghost" type="button" data-nav="#/organizaciones">Cancelar</button>
+         <button class="btn btn-primary" type="submit">Siguiente: prioridades</button>`;
   return `
     <div class="card elev-sm" style="padding:32px; gap:26px;">
       <div>
@@ -910,10 +917,7 @@ function renderRegistrarPaso1() {
         <div class="field"><label>¿Hay presupuesto específico asignado?</label>${segSiNo("presupuesto_asignado", s.presupuesto_asignado)}</div>
       </div>
       ${s.error ? `<div class="banner banner-error">${esc(s.error)}</div>` : ""}
-      <div style="display:flex; justify-content:space-between; align-items:center; padding-top:8px;">
-        <button class="btn btn-ghost" type="button" data-nav="#/organizaciones">Cancelar</button>
-        <button class="btn btn-primary" type="submit">Siguiente: prioridades</button>
-      </div>
+      ${footer ? `<div style="display:flex; justify-content:space-between; align-items:center; padding-top:8px;">${footer}</div>` : ""}
     </div>`;
 }
 
@@ -929,9 +933,14 @@ function renderDuplicadosWarning() {
     </div>`;
 }
 
-function renderRegistrarPaso2() {
+function renderRegistrarPaso2(footerBotones) {
   const s = registrarState;
   const seleccionadas = new Set(s.prioridades.map((p) => p.texto));
+  const footer =
+    footerBotones !== undefined
+      ? footerBotones
+      : `<button class="btn btn-ghost" type="button" id="btn-paso-atras">Atrás</button>
+         <button class="btn btn-primary" type="submit">Siguiente: documentos</button>`;
   return `
     <div class="card elev-sm" style="padding:32px; gap:22px;">
       <div>
@@ -969,10 +978,7 @@ function renderRegistrarPaso2() {
         </div>
       </div>
       ${s.error ? `<div class="banner banner-error">${esc(s.error)}</div>` : ""}
-      <div style="display:flex; justify-content:space-between; align-items:center; padding-top:8px;">
-        <button class="btn btn-ghost" type="button" id="btn-paso-atras">Atrás</button>
-        <button class="btn btn-primary" type="submit">Siguiente: documentos</button>
-      </div>
+      ${footer ? `<div style="display:flex; justify-content:space-between; align-items:center; padding-top:8px;">${footer}</div>` : ""}
     </div>`;
 }
 
@@ -1326,6 +1332,194 @@ function bindRegistrarEvents() {
 }
 
 // ---------------------------------------------------------------------------
+// Pantalla: editar organización
+// ---------------------------------------------------------------------------
+
+async function renderEditarOrganizacion(orgId) {
+  await mountScreen("organizaciones", `<div style="max-width:940px;"><div class="skeleton-row"></div></div>`);
+  const org = await api("GET", `/organizaciones/${orgId}`);
+  Object.assign(registrarState, {
+    paso: 1,
+    nombre: org.nombre || "",
+    sector: org.sector || "",
+    telefono: org.telefono || "",
+    email: org.email || "",
+    pais: org.pais || "",
+    localidad: org.localidad || "",
+    codigo_postal: org.codigo_postal || "",
+    nivel_regulacion: org.nivel_regulacion || "medio",
+    cantidad_personas: org.cantidad_personas != null ? String(org.cantidad_personas) : "",
+    entorno_tecnologico_nivel: org.entorno_tecnologico_nivel || 2,
+    entorno_tecnologico_descripcion: org.entorno_tecnologico_descripcion || "",
+    prioridades: (org.prioridades || []).map((p) => ({ ...p })),
+    documentos: [],
+    cantidad_sedes: org.cantidad_sedes != null ? String(org.cantidad_sedes) : "",
+    opera_en_mas_de_un_pais: !!org.opera_en_mas_de_un_pais,
+    cantidad_sistemas_criticos: org.cantidad_sistemas_criticos != null ? String(org.cantidad_sistemas_criticos) : "",
+    intercambios_automatizados: !!org.intercambios_automatizados,
+    conviven_sistemas_heredados_y_nube: !!org.conviven_sistemas_heredados_y_nube,
+    organismo_control_audita: !!org.organismo_control_audita,
+    certificacion_exigida: !!org.certificacion_exigida,
+    trata_datos_sensibles: !!org.trata_datos_sensibles,
+    personal_gestion_datos: org.personal_gestion_datos != null ? String(org.personal_gestion_datos) : "",
+    presupuesto_asignado: !!org.presupuesto_asignado,
+    error: null,
+    duplicados: null,
+    guardando: false,
+  });
+  await paintEditarOrganizacion(orgId);
+}
+
+async function paintEditarOrganizacion(orgId) {
+  const s = registrarState;
+  const html = `
+    <div style="max-width:940px;">
+      <h1 style="font-size:40px; margin-bottom:8px;">Editar organización</h1>
+      <p class="text-muted" style="font-size:15px; max-width:620px; margin-bottom:32px;">Los documentos adjuntos y las evaluaciones se gestionan desde el perfil de la organización.</p>
+      <form id="form-registrar">
+        <div style="display:flex; flex-direction:column; gap:22px;">
+          ${renderRegistrarPaso1("")}
+          ${renderRegistrarPaso2("")}
+        </div>
+        ${s.error ? `<div class="banner banner-error" style="margin-top:18px;">${esc(s.error)}</div>` : ""}
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:22px;">
+          <button class="btn btn-ghost" type="button" data-nav="#/organizaciones/${orgId}">Cancelar</button>
+          <button class="btn btn-primary" type="submit" ${s.guardando ? "disabled" : ""}>${s.guardando ? '<span class="spinner"></span>' : "Guardar cambios"}</button>
+        </div>
+      </form>
+    </div>`;
+  await mountScreen("organizaciones", html);
+  bindEditarOrganizacionEvents(orgId);
+}
+
+function bindEditarOrganizacionEvents(orgId) {
+  const form = document.getElementById("form-registrar");
+  const s = registrarState;
+
+  form.querySelectorAll("[data-seg]").forEach((seg) => {
+    const name = seg.getAttribute("data-seg");
+    seg.querySelectorAll("[data-seg-opt]").forEach((opt) => {
+      opt.addEventListener("click", () => {
+        readPaso1Form();
+        const raw = opt.getAttribute("data-seg-opt");
+        if (name === "entorno_tecnologico_nivel") {
+          s[name] = parseInt(raw, 10);
+        } else if (CAMPOS_BOOLEANOS_PONDERACION.includes(name)) {
+          s[name] = raw === "si";
+        } else {
+          s[name] = raw;
+        }
+        paintEditarOrganizacion(orgId);
+      });
+    });
+  });
+
+  const agregarPrioridad = (texto) => {
+    const limpio = texto.trim();
+    if (!limpio) return;
+    if (s.prioridades.some((p) => p.texto.toLowerCase() === limpio.toLowerCase())) {
+      toast("Esa prioridad ya está agregada.", true);
+      return;
+    }
+    if (s.prioridades.length >= 5) {
+      toast("Ya agregaste el máximo de 5 prioridades.", true);
+      return;
+    }
+    readPaso1Form();
+    s.prioridades.push({ texto: limpio, orden: s.prioridades.length + 1, descripcion: null, horizonte: null });
+    s.prioridades.forEach((p, i) => (p.orden = i + 1));
+    paintEditarOrganizacion(orgId);
+  };
+
+  document.querySelectorAll("[data-prioridad]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const texto = chip.getAttribute("data-prioridad");
+      const idx = s.prioridades.findIndex((p) => p.texto === texto);
+      readPaso1Form();
+      if (idx >= 0) {
+        s.prioridades.splice(idx, 1);
+        s.prioridades.forEach((p, i) => (p.orden = i + 1));
+        paintEditarOrganizacion(orgId);
+      } else {
+        agregarPrioridad(texto);
+      }
+    });
+  });
+
+  const btnAgregar = document.getElementById("btn-agregar-prioridad");
+  const inputPersonalizada = document.getElementById("prioridad-personalizada");
+  if (btnAgregar && inputPersonalizada) {
+    btnAgregar.addEventListener("click", () => agregarPrioridad(inputPersonalizada.value));
+    inputPersonalizada.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        agregarPrioridad(inputPersonalizada.value);
+      }
+    });
+  }
+
+  document.querySelectorAll("[data-quitar-prioridad]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      readPaso1Form();
+      s.prioridades.splice(parseInt(btn.getAttribute("data-quitar-prioridad"), 10), 1);
+      s.prioridades.forEach((p, i) => (p.orden = i + 1));
+      paintEditarOrganizacion(orgId);
+    });
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    readPaso1Form();
+    if (!s.telefono && !s.email) {
+      s.error = "Se requiere al menos un dato de contacto: teléfono o correo.";
+      await paintEditarOrganizacion(orgId);
+      return;
+    }
+    await submitEditarOrganizacion(orgId);
+  });
+}
+
+async function submitEditarOrganizacion(orgId) {
+  const s = registrarState;
+  s.guardando = true;
+  s.error = null;
+  await paintEditarOrganizacion(orgId);
+  try {
+    const payload = {
+      nombre: s.nombre,
+      sector: s.sector,
+      nivel_regulacion: s.nivel_regulacion,
+      pais: s.pais,
+      localidad: s.localidad,
+      codigo_postal: s.codigo_postal,
+      telefono: s.telefono || null,
+      email: s.email || null,
+      entorno_tecnologico_nivel: s.entorno_tecnologico_nivel,
+      entorno_tecnologico_descripcion: s.entorno_tecnologico_descripcion || null,
+      cantidad_personas: parseInt(s.cantidad_personas, 10),
+      prioridades: s.prioridades,
+      cantidad_sedes: s.cantidad_sedes ? parseInt(s.cantidad_sedes, 10) : null,
+      opera_en_mas_de_un_pais: s.opera_en_mas_de_un_pais,
+      cantidad_sistemas_criticos: s.cantidad_sistemas_criticos ? parseInt(s.cantidad_sistemas_criticos, 10) : null,
+      intercambios_automatizados: s.intercambios_automatizados,
+      conviven_sistemas_heredados_y_nube: s.conviven_sistemas_heredados_y_nube,
+      organismo_control_audita: s.organismo_control_audita,
+      certificacion_exigida: s.certificacion_exigida,
+      trata_datos_sensibles: s.trata_datos_sensibles,
+      personal_gestion_datos: s.personal_gestion_datos ? parseInt(s.personal_gestion_datos, 10) : null,
+      presupuesto_asignado: s.presupuesto_asignado,
+    };
+    await api("PUT", `/organizaciones/${orgId}`, payload);
+    toast("Organización actualizada correctamente.");
+    navigate(`#/organizaciones/${orgId}`);
+  } catch (err) {
+    s.guardando = false;
+    s.error = err.message;
+    await paintEditarOrganizacion(orgId);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Pantalla: perfil de organización
 // ---------------------------------------------------------------------------
 
@@ -1384,6 +1578,7 @@ async function renderPerfil(orgId) {
             <span class="tag tag-outline">Regulación ${esc(org.nivel_regulacion)}</span>
           </div>
         </div>
+        <button class="btn btn-secondary" style="min-height:42px;" data-nav="#/organizaciones/${orgId}/editar">${icon("editar", 16)}Editar</button>
         <button class="btn btn-primary" style="min-height:42px;" id="btn-eval-accion">${activa ? "Continuar evaluación" : "Iniciar evaluación"}</button>
       </div>
       <div style="display:grid; grid-template-columns:1.35fr 1fr; gap:22px; align-items:start;">
