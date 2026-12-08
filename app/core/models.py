@@ -77,17 +77,23 @@ ESTADO_EVALUACION_LABEL: dict[str, str] = {
 }
 
 # Admite seguir editando respuestas/objetivos del diagnóstico (PATCH
-# /respuestas): una vez calculada la ponderación (PONDERACION_PENDIENTE) ya
-# no, para que las brechas/pesos que el consultor está revisando no queden
-# desactualizados por un cambio en el diagnóstico.
+# /respuestas). Incluye PONDERACION_PENDIENTE: el consultor puede volver
+# al diagnóstico y cambiar una respuesta incluso después de calcular la
+# ponderación (no hay IA de por medio todavía); si lo hace, los pesos
+# mostrados quedan desactualizados hasta que vuelva a tocar "Calcular
+# ponderación", que siempre recalcula desde cero.
 ESTADOS_EVALUACION_ACTIVOS = {
     EstadoEvaluacion.REGISTRO_INFORMACION.value,
+    EstadoEvaluacion.PONDERACION_PENDIENTE.value,
     EstadoEvaluacion.OBSERVADO_REPROCESO.value,
 }
 
 # Para el chequeo de "evaluación activa" de una organización (evitar
-# duplicados): acá sí cuenta como en curso, a diferencia del set anterior.
-ESTADOS_EVALUACION_EN_CURSO = ESTADOS_EVALUACION_ACTIVOS | {EstadoEvaluacion.PONDERACION_PENDIENTE.value}
+# duplicados). Hoy coincide con ESTADOS_EVALUACION_ACTIVOS, pero se deja
+# como alias propio porque representan cosas distintas (podrían volver a
+# divergir si se agrega un estado editable que no deba contar como "en
+# curso" para ese chequeo, o viceversa).
+ESTADOS_EVALUACION_EN_CURSO = set(ESTADOS_EVALUACION_ACTIVOS)
 
 
 # Factores de adecuación definidos en 4.7

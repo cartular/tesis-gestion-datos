@@ -334,6 +334,7 @@ async function route() {
       case "evaluaciones":
         if (params[0] && params[1] === "resultado") await renderResultado(params[0]);
         else if (params[0] && params[1] === "ponderacion") await renderPonderacionPendiente(params[0]);
+        else if (params[0] && params[1] === "editar") await renderEvalForm(params[0], { forzar: true });
         else if (params[0]) await renderEvalForm(params[0]);
         else await renderEvaluaciones();
         break;
@@ -1644,19 +1645,22 @@ function paintEvalFormStatus() {
   el.textContent = evalFormState.guardando ? "Guardando…" : evalFormState.guardadoOk ? "Guardado automático" : "Sin guardar";
 }
 
-async function renderEvalForm(evId) {
+async function renderEvalForm(evId, opciones) {
+  const { forzar = false } = opciones || {};
   await mountScreen("evaluaciones", `<div style="max-width:1120px;"><div class="skeleton-row"></div></div>`);
 
   const [ev, capacidades] = await Promise.all([api("GET", `/evaluaciones/${evId}`), getCapacidades()]);
   const org = await api("GET", `/organizaciones/${ev.organizacion_id}`);
 
-  if (ev.resultado && ev.estado !== "observado_reproceso") {
-    navigate(`#/evaluaciones/${evId}/resultado`);
-    return;
-  }
-  if (ev.estado === "ponderacion_pendiente") {
-    navigate(`#/evaluaciones/${evId}/ponderacion`);
-    return;
+  if (!forzar) {
+    if (ev.resultado && ev.estado !== "observado_reproceso") {
+      navigate(`#/evaluaciones/${evId}/resultado`);
+      return;
+    }
+    if (ev.estado === "ponderacion_pendiente") {
+      navigate(`#/evaluaciones/${evId}/ponderacion`);
+      return;
+    }
   }
 
   const respuestasPorCap = Object.fromEntries(ev.respuestas.map((r) => [r.capacidad_id, r.nivel_actual]));
@@ -1673,6 +1677,7 @@ async function renderEvalForm(evId) {
     guardando: false,
     guardadoOk: true,
     reprocesando: ev.estado === "observado_reproceso",
+    editandoPonderado: ev.estado === "ponderacion_pendiente",
   });
 
   await paintEvalForm(capacidades);
@@ -1750,7 +1755,13 @@ async function paintEvalForm(capacidades) {
         </div>
         <span style="font-size:13px; font-family:var(--font-heading);">${progreso}% completado</span>
       </div>
-      <div id="eval-banner">${s.reprocesando ? `<div class="banner" style="margin-bottom:20px;">Resultado observado: ajustá lo que haga falta en el diagnóstico y volvé a calcular la ponderación para generar un resultado nuevo.</div>` : ""}</div>
+      <div id="eval-banner">${
+        s.reprocesando
+          ? `<div class="banner" style="margin-bottom:20px;">Resultado observado: ajustá lo que haga falta en el diagnóstico y volvé a calcular la ponderación para generar un resultado nuevo.</div>`
+          : s.editandoPonderado
+            ? `<div class="banner" style="margin-bottom:20px;">Ya habías calculado la ponderación: si cambiás algo acá, volvé a tocar "Calcular ponderación" para actualizarla antes de generar la evaluación final.</div>`
+            : ""
+      }</div>
       <div style="display:grid; grid-template-columns:1fr 300px; gap:26px; align-items:start;">
         <div style="display:flex; flex-direction:column; gap:14px;" id="capacidades-list">
           ${capacidades.map((c, i) => capacidadCardHtml(c, i, s.niveles[c.id])).join("")}
@@ -1975,7 +1986,7 @@ async function renderPonderacionPendiente(evId) {
       </div>
       <div id="ponderacion-banner" style="margin-top:20px;"></div>
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:24px;">
-        <button class="btn btn-ghost" type="button" data-nav="#/evaluaciones/${evId}">← Volver al diagnóstico</button>
+        <button class="btn btn-ghost" type="button" data-nav="#/evaluaciones/${evId}/editar">← Volver al diagnóstico</button>
         <button class="btn btn-primary" type="button" id="btn-generar-final" style="min-height:42px;">Generar evaluación final</button>
       </div>
     </div>`;

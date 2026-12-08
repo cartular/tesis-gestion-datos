@@ -503,6 +503,41 @@ def test_calcular_pesos_no_usa_ia_y_queda_pendiente(client, auth_headers):
     assert data["detalle_pesos_pendiente"]["normativa"]["nivel_final"] == 3  # organismo de control audita
 
 
+def test_volver_al_diagnostico_desde_ponderacion_pendiente_permite_editar(client, auth_headers):
+    """"Volver al diagnóstico" desde la pantalla de ponderación pendiente debe
+    poder editar respuestas y volver a calcular, no quedar bloqueado."""
+    org = client.post(
+        "/organizaciones",
+        json=_payload_organizacion(nombre="Org Volver Diagnostico"),
+        headers=auth_headers,
+    ).json()
+    ev = client.post("/evaluaciones", json={"organizacion_id": org["id"]}, headers=auth_headers).json()
+    capacidades = client.get("/capacidades", headers=auth_headers).json()
+    respuestas = [{"capacidad_id": c["id"], "nivel_actual": 1} for c in capacidades]
+    objetivos = [{"capacidad_id": c["id"], "nivel_objetivo": 4} for c in capacidades]
+    client.patch(
+        f"/evaluaciones/{ev['id']}/respuestas", json={"respuestas": respuestas, "objetivos": objetivos}, headers=auth_headers
+    )
+    r = client.post(f"/evaluaciones/{ev['id']}/calcular-pesos", headers=auth_headers)
+    assert r.status_code == 200
+    assert r.json()["estado"] == "ponderacion_pendiente"
+
+    # Vuelve al diagnóstico y cambia una respuesta: antes del fix, esto daba
+    # 409 ("la evaluación ya fue finalizada") porque ponderacion_pendiente no
+    # estaba en ESTADOS_EVALUACION_ACTIVOS.
+    respuestas_editadas = [{"capacidad_id": c["id"], "nivel_actual": 2} for c in capacidades]
+    r = client.patch(
+        f"/evaluaciones/{ev['id']}/respuestas",
+        json={"respuestas": respuestas_editadas, "objetivos": objetivos},
+        headers=auth_headers,
+    )
+    assert r.status_code == 200
+
+    r = client.post(f"/evaluaciones/{ev['id']}/calcular-pesos", headers=auth_headers)
+    assert r.status_code == 200
+    assert r.json()["estado"] == "ponderacion_pendiente"
+
+
 def test_pesos_a_porcentajes_enteros_siempre_suma_100():
     from app.core.weighting import pesos_a_porcentajes_enteros
 
